@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Переплавка · Как работает игра на ассемблере</title>
+  <meta name="description" content="Наглядный разбор Переплавки на NASM: проход от пробела до нового кадра, память, столкновения и очистка рядов.">
+  <link rel="stylesheet" href="assembly-guide.css">
+  <script src="assembly-guide.js" defer></script>
+  <script src="canplace-trace.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">К основному материалу</a>
+  <header class="masthead" id="top">
+    <div class="masthead-inner">
+      <a class="brand" href="#top">Переплавка</a>
+      <div class="masthead-links">
+        <a href="assembly-notes.md">Полный текст</a>
+        <a href="../src/game.asm">Исходник NASM</a>
+      </div>
+    </div>
+  </header>
+
+  <div class="page-shell">
+    <aside class="contents">
+      <p class="contents-title">Содержание</p>
+      <nav aria-label="Главы конспекта">
+        <a href="#walkthrough">Один ход по шагам</a>
+        <a href="#memory">Поле и память</a>
+        <a href="#pieces">Фигуры и случайность</a>
+        <a href="#collision">Проверка позиции</a>
+        <a href="#canplace-trace">Трассировка canPlace</a>
+        <a href="#rows">Очистка рядов</a>
+        <a href="#runtime">Ввод, таймер и кадр</a>
+        <a href="#practice">Практика в x64dbg</a>
+      </nav>
+    </aside>
+
+    <main class="guide" id="main" tabindex="-1">
+      <section class="intro" aria-labelledby="guide-title">
+        <p class="topic">Учебная игра на NASM · Windows x64</p>
+        <h1 id="guide-title">Как работает игра на ассемблере</h1>
+        <p class="lead">Что происходит после нажатия пробела? Проследи один ход и посмотри, как инструкция превращается в изменение поля, а затем в новый кадр.</p>
+        <ol class="flow" aria-label="Путь команды через игру">
+          <li><strong>Ввод</strong><code>handleKey</code></li>
+          <li><strong>Проверка</strong><code>canPlace</code></li>
+          <li><strong>Изменение поля</strong><code>lockPiece</code></li>
+          <li><strong>Кадр</strong><code>drawScene</code></li>
+        </ol>
+      </section>
+
+      <section class="lesson" id="walkthrough" aria-labelledby="walkthrough-title">
+        <div class="section-intro">
+          <h2 id="walkthrough-title">Один ход по шагам</h2>
+          <p>В примере первой фигурой выпал уголок, за ним домино. Переключай шаги, чтобы увидеть координаты, регистры и инструкции.</p>
+        </div>
+        <noscript><p class="callout">Для переключения шагов нужен JavaScript. <a href="assembly-notes.md">Тот же пример в текстовом конспекте</a>.</p></noscript>
+        <div class="tour">
+          <div class="step-tabs" role="group" aria-label="Этапы хода">
+            <button type="button" class="step-button" data-tour-step="0" aria-pressed="true"><span class="step-number">1</span><span>Сброс</span></button>
+            <button type="button" class="step-button" data-tour-step="1" aria-pressed="false"><span class="step-number">2</span><span>Появление</span></button>
+            <button type="button" class="step-button" data-tour-step="2" aria-pressed="false"><span class="step-number">3</span><span>Падение</span></button>
+            <button type="button" class="step-button" data-tour-step="3" aria-pressed="false"><span class="step-number">4</span><span>Упор в дно</span></button>
+            <button type="button" class="step-button" data-tour-step="4" aria-pressed="false"><span class="step-number">5</span><span>Закрепление</span></button>
+          </div>
+          <div class="demo-grid">
+            <div class="board-panel">
+              <div class="board-frame">
+                <div class="board" id="tour-board" role="img" aria-label="Пустое игровое поле 12 на 18" style="--columns: 12"></div>
+              </div>
+              <ul class="legend" aria-label="Цвета поля">
+                <li><span class="swatch swatch-active" aria-hidden="true"></span>Активная</li>
+                <li><span class="swatch swatch-fixed" aria-hidden="true"></span>Закреплённая</li>
+                <li><span class="swatch swatch-collision" aria-hidden="true"></span>Проверяемая</li>
+              </ul>
+            </div>
+            <div class="demo-content">
+              <div class="demo-reading" aria-live="polite" aria-atomic="true">
+                <p class="demo-counter" id="tour-counter">Шаг 1 из 5</p>
+                <h3 id="tour-title">Обнуляем поле</h3>
+                <p class="status-text" id="tour-summary">Цикл resetGame записывает нули в 216 байтов поля.</p>
+              </div>
+              <pre class="code-sample"><code id="tour-code">lea rcx, [board]
+mov edx, BOARD_SIZE
+.clear:
+    mov byte [rcx], 0
+    inc rcx
+    dec edx
+    jnz .clear</code></pre>
+              <dl class="state-grid" aria-label="Состояние игры">
+                <div><dt>Активная фигура</dt><dd id="tour-active">Ещё не выбрана</dd></div>
+                <div><dt>Предпросмотр</dt><dd id="tour-preview">Уголок</dd></div>
+                <div><dt>Изменение</dt><dd id="tour-result">216 байтов обнулены</dd></div>
+              </dl>
+              <div class="button-row">
+                <button type="button" class="button" id="tour-prev" disabled>← Назад</button>
+                <button type="button" class="button button-primary" id="tour-next">Далее →</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="lesson" id="memory" aria-labelledby="memory-title">
+        <div class="section-intro">
+          <h2 id="memory-title">Поле в памяти</h2>
+          <p>Координаты начинаются с нуля. X растёт вправо, Y вниз. Поле хранится по строкам подряд.</p>
+        </div>
+        <div class="formula"><code>индекс = Y × 12 + X</code><span>Для клетки <strong>(5, 1)</strong> это <strong>1 × 12 + 5 = 17</strong>.</span></div>
+        <div class="cards">
+          <article class="card"><h3><code>board</code></h3><p>216 байтов. <strong>0</strong> — пустая клетка, <strong>1</strong> — закреплённая.</p></article>
+          <article class="card"><h3><code>activeX</code>, <code>activeY</code>, <code>activeShape</code></h3><p>Три числа задают положение и ориентацию падающей фигуры.</p></article>
+          <article class="card"><h3><code>displayBoard</code></h3><p>Копия поля для кадра. На неё код наносит падающую фигуру байтами со значением <strong>2</strong>.</p></article>
+        </div>
+        <details>
+          <summary>Шпаргалка по инструкциям и размеру данных</summary>
+          <div class="detail-content data-table">
+            <table><thead><tr><th scope="col">Синтаксис</th><th scope="col">Как его читать</th></tr></thead><tbody>
+              <tr><th scope="row"><code>lea rcx, [board]</code></th><td>Записать в RCX адрес начала поля.</td></tr>
+              <tr><th scope="row"><code>mov byte [rcx], 0</code></th><td>Записать по адресу из RCX один нулевой байт.</td></tr>
+              <tr><th scope="row"><code>dec edx</code> → <code>jnz</code></th><td>Уменьшить счётчик и повторить, пока результат ненулевой.</td></tr>
+              <tr><th scope="row"><code>RAX / EAX / AL</code></th><td>64 бита, младшие 32 бита и младший байт одного регистра.</td></tr>
+              <tr><th scope="row"><code>resb / resd / resq</code></th><td>Резервируют элементы по 1, 4 и 8 байтов соответственно.</td></tr>
+            </tbody></table>
+          </div>
+        </details>
+        <p class="source-link">В исходнике ищи <code>resetGame</code> и <code>composeDisplayBoard</code>. <a href="../src/game.asm">Открыть game.asm</a></p>
+      </section>
+
+      <section class="lesson" id="pieces" aria-labelledby="pieces-title">
+        <div class="section-intro">
+          <h2 id="pieces-title">Фигуры и перемешанная пятёрка</h2>
+          <p>В <code>shapeTable</code> одна ориентация занимает 16 байтов. Она состоит из пар смещений клеток и завершается парой <code>(−1, 0)</code>.</p>
+        </div>
+        <div class="formula"><code>индекс = тип × 4 + поворот</code><span>Уголок типа <strong>1</strong> при повороте <strong>0</strong> имеет индекс <strong>4</strong> и смещение <strong>4 × 16 = 64</strong> байта.</span></div>
+        <div class="data-table">
+          <table><thead><tr><th scope="col">Процедура</th><th scope="col">Задача</th></tr></thead><tbody>
+            <tr><th scope="row"><code>drawNextShape</code></th><td>Читает фигуру из пятёрки и двигает индекс чтения. Пополняет пятёрку, когда она исчерпана.</td></tr>
+            <tr><th scope="row"><code>refillBag</code></th><td>Записывает пять типов по одному и перемешивает их обменами Фишера — Йетса.</td></tr>
+            <tr><th scope="row"><code>spawnPiece</code></th><td>Проверяет фигуру из предпросмотра на старте (5, 0), затем меняет номер в предпросмотре.</td></tr>
+          </tbody></table>
+        </div>
+        <details>
+          <summary>Откуда берётся число для обмена</summary>
+          <div class="detail-content">
+            <p><code>QueryPerformanceCounter</code> даёт начальное значение. Дальше <code>nextRandom</code> обновляет 32 бита сдвигами и <code>xor</code>. При одной и той же начальной величине порядок повторяется.</p>
+            <p>На первом проходе <code>refillBag</code> выбирает индекс от 0 до 4. Он делит число на 5 и берёт остаток из <code>EDX</code>. Например, из числа <code>540738</code> получается остаток <strong>3</strong>. Позиции <strong>4</strong> и <strong>3</strong> меняются местами, а следующий проход выбирает из позиций 0–3.</p>
+          </div>
+        </details>
+      </section>
+
+      <section class="lesson" id="collision" aria-labelledby="collision-title">
+        <div class="section-intro">
+          <h2 id="collision-title">Как проверяется новая позиция</h2>
+          <p><code>canPlace</code> получает X в <code>ECX</code>, Y в <code>EDX</code> и индекс ориентации в <code>R8D</code>.</p>
+        </div>
+        <ol class="flow" aria-label="Порядок проверки клетки">
+          <li><strong>Координаты</strong><code>x + dx, y + dy</code></li>
+          <li><strong>Границы</strong><code>cmp / jae</code></li>
+          <li><strong>Занятость</strong><code>board[y × 12 + x]</code></li>
+          <li><strong>Ответ</strong><code>EAX = 0 или 1</code></li>
+        </ol>
+        <div class="data-table">
+          <table><caption>Клетки начального уголка в точке (5, 0)</caption><thead><tr><th scope="col">Смещение</th><th scope="col">Клетка поля</th><th scope="col">Индекс</th></tr></thead><tbody>
+            <tr><td><code>(0, 0)</code></td><td><code>(5, 0)</code></td><td>5</td></tr>
+            <tr><td><code>(0, 1)</code></td><td><code>(5, 1)</code></td><td>17</td></tr>
+            <tr><td><code>(1, 1)</code></td><td><code>(6, 1)</code></td><td>18</td></tr>
+          </tbody></table>
+        </div>
+        <div class="callout"><strong>Где меняется состояние</strong><p><code>canPlace</code> проверяет клетки. <code>tryPlace</code> записывает координаты и ориентацию при <code>EAX = 1</code>. При неудачном повороте у стены он выходит до записей.</p></div>
+        <details>
+          <summary>Как jae проверяет отрицательную координату</summary>
+          <div class="detail-content"><p><code>jae</code> трактует числа как беззнаковые. Биты числа <code>−1</code> равны <code>0xFFFFFFFF</code>, и для <code>jae</code> это число больше 12. Так одна проверка отсекает и выход влево, и выход вправо. <code>movsx</code> используется в другой точке, чтобы прочитать завершающий байт записи фигуры как <code>−1</code>.</p></div>
+        </details>
+
+        <section class="trace-demo" id="canplace-trace" aria-labelledby="canplace-trace-title">
+          <div class="section-intro">
+            <h3 id="canplace-trace-title">Трассировка <code>canPlace</code></h3>
+            <p>«Шаг» выполняет одну инструкцию. В коде отмечены выполненная и следующая строки. В таблице выделены изменившиеся значения.</p>
+          </div>
+          <div class="trace-controls">
+            <label for="cp-scenario">Сценарий</label>
+            <select id="cp-scenario">
+              <option value="fits">Уголок помещается</option>
+              <option value="occupied">Клетка (5, 1) занята</option>
+              <option value="edge">Уголок выходит за правый край</option>
+            </select>
+            <div class="button-row">
+              <button type="button" class="button" id="cp-back" disabled>← Назад</button>
+              <button type="button" class="button button-primary" id="cp-step">Шаг →</button>
+              <button type="button" class="button" id="cp-reset">Сброс</button>
+            </div>
+          </div>
+          <div class="trace-status" aria-live="polite" aria-atomic="true">
+            <p class="demo-counter" id="cp-count">До первой инструкции</p>
+            <p class="status-text" id="cp-explanation">Входные регистры содержат позицию и ориентацию фигуры.</p>
+          </div>
+          <div class="trace-grid">
+            <div class="trace-source">
+              <h4 id="cp-code-title">Инструкции</h4>
+              <ol class="trace-code" id="cp-code" aria-labelledby="cp-code-title" tabindex="0"></ol>
+            </div>
+            <div class="trace-state">
+              <h4>Регистры</h4>
+              <table class="trace-registers" aria-label="Состояние регистров после шага">
+                <thead><tr><th scope="col">Имя</th><th scope="col">Значение</th></tr></thead>
+                <tbody id="cp-registers"></tbody>
+              </table>
+              <p class="trace-flags" id="cp-flags">Флаги сравнения пока не заданы.</p>
+            </div>
+            <div class="trace-board-panel">
+              <h4>Проверяемая клетка</h4>
+              <p class="trace-cell" id="cp-cell">Проверка ещё не началась.</p>
+              <div class="board-frame">
+                <div class="board" id="cp-board" role="img" aria-label="Поле для проверки позиции" style="--columns: 12"></div>
+              </div>
+              <ul class="legend" aria-label="Обозначения на поле">
+                <li><span class="swatch swatch-candidate" aria-hidden="true"></span>Кандидат</li>
+                <li><span class="swatch swatch-checking" aria-hidden="true"></span>Проверяется</li>
+                <li><span class="swatch swatch-collision" aria-hidden="true"></span>Столкновение</li>
+                <li><span class="swatch swatch-fixed" aria-hidden="true"></span>Занята</li>
+              </ul>
+            </div>
+          </div>
+          <p class="source-link">Адреса в учебной модели показаны относительно <code>shapeTable</code> и <code>board</code>. <a href="../src/game.asm">Открыть оригинальную процедуру в game.asm</a></p>
+          <noscript><p class="callout">Для трассировки включи JavaScript. Описание проверки есть в <a href="assembly-notes.md">полном конспекте</a>.</p></noscript>
+        </section>
+      </section>
+
+      <section class="lesson" id="rows" aria-labelledby="rows-title-text">
+        <div class="section-intro">
+          <h2 id="rows-title-text">Два ряда за один ход</h2>
+          <p>Вертикальное домино закрыло последние клетки в рядах 16 и 17. Сравни нижние пять рядов до и после <code>clearRows</code>.</p>
+        </div>
+        <div class="row-demo demo-grid">
+          <div class="board-panel">
+            <div class="row-board-grid">
+              <div class="board-labels" aria-hidden="true"><span>13</span><span>14</span><span>15</span><span>16</span><span>17</span></div>
+              <div class="board-frame board-window"><div class="board" id="rows-board" role="img" aria-label="Нижние пять рядов до очистки" style="--columns: 12"></div></div>
+            </div>
+            <div class="button-row" role="group" aria-label="Состояние поля">
+              <button type="button" class="button" data-rows-stage="before" aria-pressed="true">До очистки</button>
+              <button type="button" class="button" data-rows-stage="after" aria-pressed="false">После очистки</button>
+            </div>
+          </div>
+          <div class="demo-content" aria-live="polite" aria-atomic="true">
+            <h3 id="rows-title">Найдены два полных ряда</h3>
+            <p class="status-text" id="rows-summary">R8 проверяет ряды снизу вверх. R9 указывает, куда копировать ближайший неполный ряд.</p>
+            <div class="callout" id="rows-result">Строки 16 и 17 готовы к удалению.</div>
+          </div>
+        </div>
+        <div class="cards">
+          <article class="card"><h3>Очки и заряды</h3><p>Каждый ряд даёт 100 очков. Каждые три ряда дают один заряд. Два ряда с нулевого остатка дают 200 очков и оставляют два ряда в счёт следующего заряда.</p></article>
+          <article class="card"><h3>Что делает C</h3><p><code>remeltPiece</code> пробует поставить горизонтальное домино в той же точке. Заряд списывается при успешном размещении.</p></article>
+        </div>
+      </section>
+
+      <section class="lesson" id="runtime" aria-labelledby="runtime-title">
+        <div class="section-intro">
+          <h2 id="runtime-title">Ввод, таймер и новый кадр</h2>
+          <p>Консоль и окно используют одно игровое ядро. У каждой версии свой способ получить событие и нарисовать кадр.</p>
+        </div>
+        <div class="cards">
+          <article class="card"><h3>Консоль</h3><p><code>WaitForSingleObject</code> ждёт клавиши или срока падения. <code>ReadConsoleInputW</code> читает события и число повторов. <code>WriteConsoleW</code> выводит готовый кадр.</p></article>
+          <article class="card"><h3>Окно</h3><p><code>windowProc</code> получает клавиши, мышь и <code>WM_TIMER</code>. При <code>WM_PAINT</code> GDI рисует кадр в буфер и переносит его в окно.</p></article>
+          <article class="card"><h3>Падение</h3><p><code>nextFall</code> хранит срок в миллисекундах. По достижении срока <code>advanceGravity</code> вызывает <code>stepDown</code>. Интервал задаёт <code>FALL_MS = 650</code>.</p></article>
+        </div>
+        <div class="callout"><strong>Откуда берётся подсветка</strong><p><code>clearRows</code> передаёт исходные номера рядов. <code>updateRowFlash</code> считает прошедшее время, а <code>drawRowFlash</code> выбирает оттенок. Например, на 75-й миллисекунде из <code>75 × 8 / 150</code> получается индекс 4, то есть пятый оттенок. Отсчёт замирает на паузе.</p></div>
+        <details>
+          <summary>Что происходит при вызове процедуры в Win64</summary>
+          <div class="detail-content"><p>Первые четыре целочисленных аргумента идут в <code>RCX</code>, <code>RDX</code>, <code>R8</code> и <code>R9</code>. Вызывающая сторона резервирует 32 байта на стеке. <code>call</code> кладёт на стек адрес возврата, а <code>ret</code> его забирает. Для целочисленного результата используют <code>EAX</code> или <code>RAX</code>.</p><p><code>canPlace</code> по договору сохраняет свои входные регистры. Благодаря этому <code>tryPlace</code> может записать их в состояние игры сразу после проверки.</p></div>
+        </details>
+        <details>
+          <summary>Как масштабирование влияет на мышь</summary>
+          <div class="detail-content"><p><code>fitGuiViewport</code> вписывает исходную сцену 630 × 616 в клиентскую область. <code>hitGuiButton</code> пересчитывает координаты мыши обратно в координаты сцены. Щелчок засчитывается, когда нажатие и отпускание пришлись на одну кнопку.</p></div>
+        </details>
+        <p class="source-link"><a href="../src/gui.asm">Сообщения окна</a> · <a href="../src/gui_paint.asm">Отрисовка через GDI</a></p>
+      </section>
+
+      <section class="lesson" id="practice" aria-labelledby="practice-title">
+        <div class="section-intro">
+          <h2 id="practice-title">Практика в x64dbg</h2>
+          <p>Запускай команды из папки проекта в PowerShell.</p>
+        </div>
+        <div class="data-table">
+          <table><thead><tr><th scope="col">Команда</th><th scope="col">Что откроется или выполнится</th></tr></thead><tbody>
+            <tr><th scope="row"><code>.\build.ps1 -DebugGame</code></th><td>Консольная игра в x64dbg. Для первого упражнения проще начать с неё.</td></tr>
+            <tr><th scope="row"><code>.\build.ps1 -Gui -Run</code></th><td>Оконная игра. Добавь <code>-Gui</code> к <code>-DebugGame</code>, чтобы отлаживать её.</td></tr>
+            <tr><th scope="row"><code>.\test.ps1</code></th><td>Сценарии ядра, таймера подсветки и размеров окна. Вариант <code>-Gui</code> проверяет также кадры и ввод в окне.</td></tr>
+          </tbody></table>
+        </div>
+        <div class="callout">
+          <strong>Первое упражнение</strong>
+          <ol>
+            <li>Запусти консольную отладку. Если x64dbg остановился в системном коде, нажми <kbd>F9</kbd>, чтобы продолжить до точки входа при включённом Entry Breakpoint.</li>
+            <li>Пройди <code>call setupConsole</code> через <kbd>F8</kbd>. На <code>call resetGame</code> нажми <kbd>F7</kbd>.</li>
+            <li>Проследи два прохода <code>.clear</code>. После первого <code>RCX</code> указывает на второй байт, а <code>EDX = 215</code>. После второго <code>EDX = 214</code>.</li>
+          </ol>
+        </div>
+        <details>
+          <summary>Ещё два упражнения с ответами</summary>
+          <div class="detail-content">
+            <ol>
+              <li>Поверни вертикальное домино у правой стенки. При X = 11 кандидат занял бы X = 12, так что <code>canPlace</code> вернёт 0. Сделай шаг влево и повтори поворот.</li>
+              <li>Проследи <code>testRowClear</code>. После очистки двух нижних рядов исходный ряд 15 становится 17, а ряд 14 становится 16. Счёт увеличивается на 200.</li>
+            </ol>
+          </div>
+        </details>
+        <p class="source-link"><a href="../tests/game-tests.asm">Тесты ядра</a> · <a href="assembly-notes.md#9-как-посмотреть-выполнение-и-проверить-понимание">Подробный разбор команд</a></p>
+      </section>
+
+      <footer class="footer"><a href="#top">Вернуться к началу ↑</a></footer>
+    </main>
+  </div>
+</body>
+</html>
