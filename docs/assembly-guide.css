@@ -678,7 +678,7 @@ summary {
   color: var(--copper-dark);
 }
 
-#cp-count {
+.trace-status .demo-counter {
   margin-block-end: 0.22rem;
   font-family: var(--mono);
   font-size: 0.8rem;
@@ -807,17 +807,17 @@ summary {
   box-shadow: inset 3px 0 var(--copper);
 }
 
-#cp-flags,
-#cp-cell {
+.trace-flags,
+.trace-cell {
   margin-block: 0.55rem 0.75rem;
   color: var(--muted);
   font-size: 0.86rem;
   overflow-wrap: anywhere;
 }
 
-#cp-flags { font-family: var(--mono); }
+.trace-flags { font-family: var(--mono); }
 
-#cp-cell { min-block-size: 2.8em; }
+.trace-cell { min-block-size: 2.8em; }
 
 .trace-board-panel .board-frame {
   margin-inline: auto;
@@ -844,6 +844,62 @@ summary {
 .trace-board-panel .tile-collision {
   box-shadow: inset 0 0 0 2px #f3b3a0;
 }
+
+.spawn-flow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr));
+  gap: 0.5rem;
+}
+
+.spawn-shape {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 0.28rem;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0.48rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.38rem;
+  background: var(--paper);
+}
+
+.spawn-shape figcaption {
+  display: grid;
+  gap: 0.12rem;
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.spawn-shape-name {
+  color: var(--ink);
+  font-size: 0.88rem;
+  font-weight: 680;
+  overflow-wrap: anywhere;
+}
+
+.spawn-mini-grid {
+  --columns: 3;
+  inline-size: min(100%, 4rem);
+  aspect-ratio: 1;
+  margin-block-start: 0.12rem;
+  padding: 0.19rem;
+  border-radius: 0.28rem;
+  background: var(--board-bg);
+}
+
+.spawn-field { min-inline-size: 0; }
+.spawn-field .board-frame { max-inline-size: 100%; }
+
+.spawn-memory { margin-block-start: 1.15rem; }
+
+.spawn-memory.trace-registers th:first-child {
+  inline-size: clamp(6.7rem, 29%, 12rem);
+}
+
+.spawn-memory caption { padding: 0.42rem 0.55rem; }
 
 @container (min-width: 44rem) {
   .trace-grid {

@@ -320,115 +320,22 @@
       candidates.join(", ") + "." + occupied + " " + describeCell(state));
   }
 
-  function prepareCode(code) {
-    const lines = new Map();
-    for (const [line, text, instruction] of source) {
-      const item = document.createElement("li");
-      item.className = instruction ? "trace-line" : "trace-line trace-label";
-      item.dataset.line = String(line);
-      const number = document.createElement("span");
-      number.className = "trace-line-no";
-      number.textContent = String(line);
-      number.setAttribute("aria-hidden", "true");
-      const instructionText = document.createElement("code");
-      instructionText.textContent = text;
-      item.append(number, instructionText);
-      code.append(item);
-      lines.set(line, item);
-    }
-    return lines;
-  }
-
-  function revealLine(code, line) {
-    if (code.clientHeight === 0) return;
-    const top = code.getBoundingClientRect().top + code.clientTop;
-    const bottom = top + code.clientHeight;
-    const bounds = line.getBoundingClientRect();
-    if (bounds.top < top) code.scrollTop += bounds.top - top;
-    else if (bounds.bottom > bottom) code.scrollTop += bounds.bottom - bottom;
-  }
-
-  function renderRegisters(body, state, previous) {
-    const previousRegisters = previous ? registerRows(previous) : null;
-    const fragment = document.createDocumentFragment();
-    for (const [name, value] of Object.entries(registerRows(state))) {
-      const row = document.createElement("tr");
-      row.dataset.register = name;
-      if (previousRegisters && previousRegisters[name] !== value) {
-        row.classList.add("is-changed");
-      }
-      const heading = document.createElement("th");
-      heading.scope = "row";
-      heading.textContent = name;
-      const cell = document.createElement("td");
-      cell.textContent = value;
-      row.append(heading, cell);
-      fragment.append(row);
-    }
-    body.replaceChildren(fragment);
-  }
-
   function init() {
-    const scenario = document.getElementById("cp-scenario");
-    if (!scenario) return;
-    const code = document.getElementById("cp-code");
+    const board = document.getElementById("cp-board");
+    if (!board) return;
+    const view = window.assemblyTraceView;
     const registers = document.getElementById("cp-registers");
     const flags = document.getElementById("cp-flags");
-    const board = document.getElementById("cp-board");
-    const step = document.getElementById("cp-step");
-    const back = document.getElementById("cp-back");
-    const reset = document.getElementById("cp-reset");
-    const count = document.getElementById("cp-count");
-    const explanation = document.getElementById("cp-explanation");
     const currentCell = document.getElementById("cp-cell");
-    const lines = prepareCode(code);
     const tiles = prepareBoard(board);
-    let history = [];
 
-    function render() {
-      const index = history.length - 1;
-      const state = history[index];
-      const previous = index > 0 ? history[index - 1] : null;
-      for (const [line, item] of lines) {
-        const isNext = state.pc === line;
-        item.classList.toggle("is-next", isNext);
-        item.classList.toggle("is-executed", state.lastLine === line);
-        if (isNext) item.setAttribute("aria-current", "step");
-        else item.removeAttribute("aria-current");
-      }
-      revealLine(code, lines.get(state.lastLine ?? state.pc));
-      renderRegisters(registers, state, previous);
+    view.bind("cp", { source, initialState, execute }, (state, previous) => {
+      view.renderValues(registers, registerRows(state), previous && registerRows(previous), "register");
       flags.textContent = "CF = " + (state.flags.cf ?? "?") +
         " · ZF = " + (state.flags.zf ?? "?") + " · SF = " + (state.flags.sf ?? "?");
-      count.textContent = "Выполнено инструкций — " + index;
-      explanation.textContent = index > 0
-        ? "Строка " + state.lastLine + ". " + state.explanation
-        : state.explanation;
       currentCell.textContent = describeCell(state);
       drawBoard(board, tiles, state);
-      step.disabled = state.pc === null;
-      back.disabled = index === 0;
-    }
-
-    function restart() {
-      history = [initialState(scenario.value)];
-      render();
-    }
-
-    step.addEventListener("click", () => {
-      const state = history.at(-1);
-      if (state.pc === null) return;
-      history.push(execute(state));
-      render();
     });
-    back.addEventListener("click", () => {
-      if (history.length < 2) return;
-      history.pop();
-      render();
-    });
-    reset.addEventListener("click", restart);
-    scenario.addEventListener("change", restart);
-    restart();
   }
 
   if (document.readyState === "loading") {

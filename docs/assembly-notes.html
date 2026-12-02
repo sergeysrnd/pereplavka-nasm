@@ -7,7 +7,10 @@
   <meta name="description" content="Наглядный разбор Переплавки на NASM: проход от пробела до нового кадра, память, столкновения и очистка рядов.">
   <link rel="stylesheet" href="assembly-guide.css">
   <script src="assembly-guide.js" defer></script>
+  <script src="trace-view.js" defer></script>
   <script src="canplace-trace.js" defer></script>
+  <script src="spawnpiece-model.js" defer></script>
+  <script src="spawnpiece-trace.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">К основному материалу</a>
@@ -28,6 +31,7 @@
         <a href="#walkthrough">Один ход по шагам</a>
         <a href="#memory">Поле и память</a>
         <a href="#pieces">Фигуры и случайность</a>
+        <a href="#spawnpiece-trace">Трассировка spawnPiece</a>
         <a href="#collision">Проверка позиции</a>
         <a href="#canplace-trace">Трассировка canPlace</a>
         <a href="#rows">Очистка рядов</a>
@@ -147,6 +151,76 @@ mov edx, BOARD_SIZE
             <p>На первом проходе <code>refillBag</code> выбирает индекс от 0 до 4. Он делит число на 5 и берёт остаток из <code>EDX</code>. Например, из числа <code>540738</code> получается остаток <strong>3</strong>. Позиции <strong>4</strong> и <strong>3</strong> меняются местами, а следующий проход выбирает из позиций 0–3.</p>
           </div>
         </details>
+
+        <section class="trace-demo" id="spawnpiece-trace" aria-labelledby="spawnpiece-trace-title">
+          <div class="section-intro">
+            <h3 id="spawnpiece-trace-title">Трассировка <code>spawnPiece</code></h3>
+            <p>В предпросмотре уголок. Нажимай «Шаг», чтобы прочитать его тип, передать стартовую позицию в <code>tryPlace</code> и увидеть, какие переменные меняются.</p>
+            <p>В <code>tryPlace</code> можно пройти каждую инструкцию. Для <code>canPlace</code>, <code>drawNextShape</code> и <code>resetFallTimer</code> один шаг показывает результат вызова. Для примера уже подготовлена пятёрка фигур, а время задано условно.</p>
+          </div>
+          <div class="trace-controls">
+            <label for="sp-scenario">Сценарий</label>
+            <select id="sp-scenario">
+              <option value="fits">Стартовые клетки свободны</option>
+              <option value="occupied">Стартовая клетка (5, 1) занята</option>
+            </select>
+            <div class="button-row">
+              <button type="button" class="button" id="sp-back" disabled>← Назад</button>
+              <button type="button" class="button button-primary" id="sp-step">Шаг →</button>
+              <button type="button" class="button" id="sp-reset">Сброс</button>
+            </div>
+          </div>
+          <div class="trace-status" aria-live="polite" aria-atomic="true">
+            <p class="demo-counter" id="sp-count">До первой инструкции</p>
+            <p class="status-text" id="sp-explanation">Уголок ждёт в предпросмотре.</p>
+          </div>
+          <div class="trace-grid">
+            <div class="trace-source">
+              <h4 id="sp-code-title">Инструкции</h4>
+              <ol class="trace-code" id="sp-code" aria-labelledby="sp-code-title" tabindex="0"></ol>
+            </div>
+            <div class="trace-state">
+              <h4>Регистры</h4>
+              <table class="trace-registers" aria-label="Регистры после шага">
+                <thead><tr><th scope="col">Имя</th><th scope="col">Значение</th></tr></thead>
+                <tbody id="sp-registers"></tbody>
+              </table>
+              <p class="trace-flags" id="sp-flags">ZF пока не показан.</p>
+              <p class="trace-cell"><code>RSP₀</code> — указатель стека при входе в <code>spawnPiece</code>.</p>
+            </div>
+            <div class="trace-board-panel">
+              <h4>Предпросмотр и поле</h4>
+              <div class="spawn-flow">
+                <figure class="spawn-shape">
+                  <figcaption>Следующая <strong class="spawn-shape-name" id="sp-preview-name">Уголок</strong></figcaption>
+                  <div class="board spawn-mini-grid" id="sp-preview" style="--columns: 3" aria-hidden="true"></div>
+                </figure>
+                <figure class="spawn-shape">
+                  <figcaption>На поле <strong class="spawn-shape-name" id="sp-active-name">—</strong></figcaption>
+                  <div class="board spawn-mini-grid" id="sp-active" style="--columns: 3" aria-hidden="true"></div>
+                </figure>
+              </div>
+              <p class="trace-cell" id="sp-cell">Кандидат ещё не проверен.</p>
+              <div class="spawn-field">
+                <div class="board-frame">
+                  <div class="board" id="sp-board" role="img" aria-label="Верхние четыре ряда поля" style="--columns: 12"></div>
+                </div>
+              </div>
+              <ul class="legend" aria-label="Обозначения на поле">
+                <li><span class="swatch swatch-candidate" aria-hidden="true"></span>Кандидат</li>
+                <li><span class="swatch swatch-active" aria-hidden="true"></span>Активная</li>
+                <li><span class="swatch swatch-collision" aria-hidden="true"></span>Столкновение</li>
+              </ul>
+            </div>
+          </div>
+          <table class="trace-registers spawn-memory">
+            <caption>Переменные в памяти после шага</caption>
+            <thead><tr><th scope="col">Переменная</th><th scope="col">Значение</th></tr></thead>
+            <tbody id="sp-memory"></tbody>
+          </table>
+          <p class="source-link"><a href="../src/game.asm" data-repository-path="src/game.asm#L540-L553">Код spawnPiece</a> · <a href="../src/game.asm" data-repository-path="src/game.asm#L674-L684">Код tryPlace</a> · <a href="#canplace-trace">Отдельная трассировка canPlace</a></p>
+          <noscript><p class="callout">Для переключения шагов нужен JavaScript. <a href="https://github.com/sergeysrnd/pereplavka-nasm/blob/main/docs/assembly-notes.md">Текстовый конспект</a></p></noscript>
+        </section>
       </section>
 
       <section class="lesson" id="collision" aria-labelledby="collision-title">

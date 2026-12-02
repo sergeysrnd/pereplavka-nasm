@@ -71,6 +71,8 @@
 
 [Открыть интерактивный конспект на GitHub Pages](https://sergeysrnd.github.io/pereplavka-nasm/assembly-notes.html). В нём можно проследить игровой цикл и очистку рядов прямо в браузере.
 
+[Пошаговый разбор `spawnPiece`](https://sergeysrnd.github.io/pereplavka-nasm/assembly-notes.html#spawnpiece-trace) показывает, как уголок из предпросмотра проходит проверку стартовой позиции и становится активной фигурой.
+
 [Перейти к пошаговому разбору `canPlace`](https://sergeysrnd.github.io/pereplavka-nasm/assembly-notes.html#canplace-trace). Выполняйте по одной инструкции, смотрите, как меняются регистры, и следите за проверяемой клеткой поля.
 
 [Текстовый конспект](docs/assembly-notes.md) содержит разбор инструкций и упражнения для x64dbg.
