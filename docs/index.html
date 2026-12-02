@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Переплавка · Как работает игра на ассемблере</title>
+</head>
+<body>
+  <p><a href="assembly-notes.html">Открыть учебник по игре «Переплавка»</a></p>
+  <script>
+    const guide = new URL("assembly-notes.html", window.location.href);
+    guide.search = window.location.search;
+    guide.hash = window.location.hash;
+    window.location.replace(guide.href);
+  </script>
+</body>
+</html>

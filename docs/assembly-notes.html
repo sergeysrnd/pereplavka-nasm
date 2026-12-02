@@ -15,8 +15,8 @@
     <div class="masthead-inner">
       <a class="brand" href="#top">Переплавка</a>
       <div class="masthead-links">
-        <a href="assembly-notes.md">Полный текст</a>
-        <a href="../src/game.asm">Исходник NASM</a>
+        <a href="assembly-notes.md" data-repository-path="docs/assembly-notes.md">Полный текст</a>
+        <a href="../src/game.asm" data-repository-path="src/game.asm">Исходник NASM</a>
       </div>
     </div>
   </header>
@@ -54,7 +54,7 @@
           <h2 id="walkthrough-title">Один ход по шагам</h2>
           <p>В примере первой фигурой выпал уголок, за ним домино. Переключай шаги, чтобы увидеть координаты, регистры и инструкции.</p>
         </div>
-        <noscript><p class="callout">Для переключения шагов нужен JavaScript. <a href="assembly-notes.md">Тот же пример в текстовом конспекте</a>.</p></noscript>
+        <noscript><p class="callout">Для переключения шагов нужен JavaScript. <a href="https://github.com/sergeysrnd/pereplavka-nasm/blob/main/docs/assembly-notes.md">Тот же пример в текстовом конспекте</a>.</p></noscript>
         <div class="tour">
           <div class="step-tabs" role="group" aria-label="Этапы хода">
             <button type="button" class="step-button" data-tour-step="0" aria-pressed="true"><span class="step-number">1</span><span>Сброс</span></button>
@@ -124,7 +124,7 @@ mov edx, BOARD_SIZE
             </tbody></table>
           </div>
         </details>
-        <p class="source-link">В исходнике ищи <code>resetGame</code> и <code>composeDisplayBoard</code>. <a href="../src/game.asm">Открыть game.asm</a></p>
+        <p class="source-link">В исходнике ищи <code>resetGame</code> и <code>composeDisplayBoard</code>. <a href="../src/game.asm" data-repository-path="src/game.asm">Открыть game.asm</a></p>
       </section>
 
       <section class="lesson" id="pieces" aria-labelledby="pieces-title">
@@ -222,8 +222,8 @@ mov edx, BOARD_SIZE
               </ul>
             </div>
           </div>
-          <p class="source-link">Адреса в учебной модели показаны относительно <code>shapeTable</code> и <code>board</code>. <a href="../src/game.asm">Открыть оригинальную процедуру в game.asm</a></p>
-          <noscript><p class="callout">Для трассировки включи JavaScript. Описание проверки есть в <a href="assembly-notes.md">полном конспекте</a>.</p></noscript>
+          <p class="source-link">Адреса в учебной модели показаны относительно <code>shapeTable</code> и <code>board</code>. <a href="../src/game.asm" data-repository-path="src/game.asm#L644-L672">Открыть оригинальную процедуру в game.asm</a></p>
+          <noscript><p class="callout">Для трассировки включи JavaScript. Описание проверки есть в <a href="https://github.com/sergeysrnd/pereplavka-nasm/blob/main/docs/assembly-notes.md">полном конспекте</a>.</p></noscript>
         </section>
       </section>
 
@@ -274,7 +274,7 @@ mov edx, BOARD_SIZE
           <summary>Как масштабирование влияет на мышь</summary>
           <div class="detail-content"><p><code>fitGuiViewport</code> вписывает исходную сцену 630 × 616 в клиентскую область. <code>hitGuiButton</code> пересчитывает координаты мыши обратно в координаты сцены. Щелчок засчитывается, когда нажатие и отпускание пришлись на одну кнопку.</p></div>
         </details>
-        <p class="source-link"><a href="../src/gui.asm">Сообщения окна</a> · <a href="../src/gui_paint.asm">Отрисовка через GDI</a></p>
+        <p class="source-link"><a href="../src/gui.asm" data-repository-path="src/gui.asm">Сообщения окна</a> · <a href="../src/gui_paint.asm" data-repository-path="src/gui_paint.asm">Отрисовка через GDI</a></p>
       </section>
 
       <section class="lesson" id="practice" aria-labelledby="practice-title">
@@ -306,7 +306,7 @@ mov edx, BOARD_SIZE
             </ol>
           </div>
         </details>
-        <p class="source-link"><a href="../tests/game-tests.asm">Тесты ядра</a> · <a href="assembly-notes.md#9-как-посмотреть-выполнение-и-проверить-понимание">Подробный разбор команд</a></p>
+        <p class="source-link"><a href="../tests/game-tests.asm" data-repository-path="tests/game-tests.asm">Тесты ядра</a> · <a href="assembly-notes.md#9-как-посмотреть-выполнение-и-проверить-понимание" data-repository-path="docs/assembly-notes.md#9-как-посмотреть-выполнение-и-проверить-понимание">Подробный разбор команд</a></p>
       </section>
 
       <footer class="footer"><a href="#top">Вернуться к началу ↑</a></footer>

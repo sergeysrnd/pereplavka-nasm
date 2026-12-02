@@ -219,7 +219,16 @@
     showStage("before");
   }
 
+  function linkRepositoryFiles() {
+    if (window.location.hostname !== "sergeysrnd.github.io") return;
+    const githubFiles = "https://github.com/sergeysrnd/pereplavka-nasm/blob/main/";
+    for (const link of document.querySelectorAll("a[data-repository-path]")) {
+      link.href = new URL(link.dataset.repositoryPath, githubFiles).href;
+    }
+  }
+
   function init() {
+    linkRepositoryFiles();
     initTour();
     initRows();
   }
