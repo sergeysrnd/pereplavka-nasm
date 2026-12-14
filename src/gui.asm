@@ -4,17 +4,18 @@ default rel
 
 global guiStart
 global rowFlashRows, rowFlashAge
-global fitGuiViewport
+global fitGuiViewport, hoveredButton
 extern GetModuleHandleW, GetTickCount64, ExitProcess
 extern LoadCursorW, RegisterClassExW, AdjustWindowRectEx, CreateWindowExW
 extern ShowWindow, GetMessageW, TranslateMessage, DispatchMessageW
 extern DefWindowProcW, InvalidateRect, SetTimer, KillTimer
 extern DestroyWindow, PostQuitMessage, MessageBoxW
 extern SetProcessDPIAware, SystemParametersInfoW, GetDC, ReleaseDC, GetDeviceCaps
-extern GetClientRect, SetCapture, ReleaseCapture
+extern GetClientRect, SetCapture, ReleaseCapture, TrackMouseEvent
 
 extern resetGame, advanceGravity, handleKeyRepeat, clearKeys, togglePause
-extern dirty, quitRequested, paintWindow
+extern dirty, quitRequested, paintWindow, releasePaintResources
+extern initGameServices, updateGameServices, closeGameServices, gameOver
 extern clearedRows, rowClearEvent, paused, copyBytes
 
 WM_DESTROY      equ 0x0002
@@ -25,7 +26,10 @@ WM_ERASEBKGND   equ 0x0014
 WM_CANCELMODE   equ 0x001F
 WM_KEYDOWN      equ 0x0100
 WM_KEYUP        equ 0x0101
+WM_SYSKEYUP     equ 0x0105
 WM_TIMER        equ 0x0113
+WM_MOUSEMOVE    equ 0x0200
+WM_MOUSELEAVE   equ 0x02A3
 WM_LBUTTONDOWN  equ 0x0201
 WM_LBUTTONUP    equ 0x0202
 WM_CAPTURECHANGED equ 0x0215
@@ -37,8 +41,6 @@ DESIGN_DPI      equ 96
 IDC_ARROW       equ 32512
 SW_SHOWNORMAL   equ 1
 MB_ICONERROR    equ 0x10
-BUTTON_PAUSE    equ 1
-BUTTON_RESTART  equ 2
 TIMER_ID        equ 1
 TIMER_MS        equ 16         ; период проверки общего срока падения
 START_FRAME     equ 104        ; shadow space и аргументы 5–12 CreateWindowExW
@@ -77,6 +79,10 @@ setupError dw __?utf16?__("Не удалось открыть игровое о�
 
 section .data align=4
 rowFlashAge dd ROW_FLASH_MS    ; прошедшие миллисекунды, предел означает конец
+align 8
+mouseTracking:
+    dd 24, 2                    ; sizeof(TRACKMOUSEEVENT), TME_LEAVE
+    dq 0, 0                     ; HWND и неиспользуемое время наведения
 
 section .bss align=8
 windowClass resb WNDCLASSEXW_size
@@ -87,6 +93,7 @@ windowRect resb RECT_SIZE
 frameRect resb RECT_SIZE
 workArea resb RECT_SIZE
 pressedButton resb 1
+hoveredButton resb 1
 rowFlashWasPaused resb 1
 rowFlashRows resb BOARD_HEIGHT ; номера строк из последнего события
 
@@ -170,6 +177,7 @@ guiStart:
     jz .error
     mov [windowHandle], rax
 
+    call initGameServices
     call resetGame
     mov rcx, [windowHandle]
     mov edx, TIMER_ID
@@ -231,8 +239,14 @@ windowProc:
     je .keyDown
     cmp edx, WM_KEYUP
     je .keyUp
+    cmp edx, WM_SYSKEYUP
+    je .systemRelease
     cmp edx, WM_KILLFOCUS
     je .lostFocus
+    cmp edx, WM_MOUSEMOVE
+    je .mouseMove
+    cmp edx, WM_MOUSELEAVE
+    je .mouseLeave
     cmp edx, WM_LBUTTONDOWN
     je .buttonDown
     cmp edx, WM_LBUTTONUP
@@ -258,6 +272,19 @@ windowProc:
 .keyDown:
     mov edx, 1
     jmp .key
+.systemRelease:
+    ; Alt может превратить отпускание обычной клавиши в WM_SYSKEYUP.
+    ; Системные сочетания по-прежнему обрабатывает DefWindowProcW.
+    mov [rsp + SAVED_BUTTON], r8
+    mov [rsp + 48], r9
+    mov ecx, r8d
+    xor edx, edx
+    call handleKeyRepeat
+    mov rcx, [rsp + SAVED_HWND]
+    mov edx, WM_SYSKEYUP
+    mov r8, [rsp + SAVED_BUTTON]
+    mov r9, [rsp + 48]
+    jmp .default
 .keyUp:
     xor edx, edx
 .key:
@@ -271,8 +298,29 @@ windowProc:
     jmp .handled
 .lostFocus:
     call clearKeys
-    jmp .handled
+    cmp byte [paused], 0
+    jne .handled
+    cmp byte [gameOver], 0
+    jne .handled
+    call togglePause
+    jmp .update
 
+.mouseMove:
+    mov edx, r9d
+    call hitGuiButton
+    cmp al, [hoveredButton]
+    je .handled
+    mov [hoveredButton], al
+    test al, al
+    jz .invalidate
+    mov rax, [rsp + SAVED_HWND]
+    mov [mouseTracking + 8], rax
+    lea rcx, [mouseTracking]
+    call TrackMouseEvent
+    jmp .invalidate
+.mouseLeave:
+    mov byte [hoveredButton], 0
+    jmp .invalidate
 .buttonDown:
     mov edx, r9d
     call hitGuiButton
@@ -307,8 +355,9 @@ windowProc:
     mov byte [pressedButton], 0
     jmp .default
 .resize:
+    mov byte [hoveredButton], 0
     cmp r8, SIZE_MINIMIZED
-    je .handled
+    je .lostFocus
     jmp .invalidate
 
 .timer:
@@ -316,6 +365,7 @@ windowProc:
     jne .handled
 .update:
     call advanceGravity
+    call updateGameServices
     call updateRowFlash
     cmp byte [dirty], 0
     je .handled
@@ -330,6 +380,8 @@ windowProc:
 .destroy:
     mov edx, TIMER_ID
     call KillTimer
+    call closeGameServices
+    call releasePaintResources
     xor ecx, ecx
     call PostQuitMessage
 .handled:

@@ -196,7 +196,7 @@ SCENARIO testShuffledBags, "Five-piece bags and fixed-seed repeat"
 
 SCENARIO testSpawnAndPreview, "Spawn and preview across bag boundaries"
     call resetGame
-    EXPECT_EQ dword [bagIndex], 2, "Reset did not draw the first two shapes"
+    EXPECT_EQ dword [bagIndex], 4, "Reset did not draw one active and three preview shapes"
     EXPECT_EQ dword [activeX], SPAWN_X, "Active shape spawned at the wrong column"
     EXPECT_EQ dword [activeY], 0, "Active shape spawned below the top"
     movzx eax, byte [shapeBag]
@@ -204,19 +204,29 @@ SCENARIO testSpawnAndPreview, "Spawn and preview across bag boundaries"
     EXPECT_EQ dword [activeShape], eax, "First bag shape did not become active"
     movzx eax, byte [shapeBag + 1]
     EXPECT_EQ dword [nextShape], eax, "Preview is missing the second bag shape"
+    movzx eax, byte [shapeBag + 2]
+    EXPECT_EQ dword [previewTail], eax, "Second preview is wrong"
+    movzx eax, byte [shapeBag + 3]
+    EXPECT_EQ dword [previewTail + 4], eax, "Third preview is wrong"
 
     mov dword [rsp + 40], 3 * SHAPE_COUNT
 .promote:
+    mov rax, [previewTail]
+    mov [rsp + 32], rax
     mov eax, [nextShape]
     shl eax, 2
     mov [rsp + 48], eax
     call spawnPiece
     mov eax, [rsp + 48]
     EXPECT_EQ dword [activeShape], eax, "The preview did not become the active shape"
+    mov eax, [rsp + 32]
+    EXPECT_EQ dword [nextShape], eax, "Second preview did not move to first"
+    mov eax, [rsp + 36]
+    EXPECT_EQ dword [previewTail], eax, "Third preview did not move to second"
     mov ecx, [bagIndex]
     lea rdx, [shapeBag]
     movzx eax, byte [rdx + rcx - 1]
-    EXPECT_EQ dword [nextShape], eax, "Preview does not match the new bag draw"
+    EXPECT_EQ dword [previewTail + 4], eax, "Last preview does not match the new bag draw"
     EXPECT_EQ byte [gameOver], 0, "Spawn failed on an empty well"
     dec dword [rsp + 40]
     jnz .promote
@@ -268,7 +278,7 @@ SCENARIO testDrops, "Gravity, soft drop and hard drop"
     mov eax, [rsp + 40]
     EXPECT_EQ dword [activeShape], eax, "Hard drop did not promote the preview"
     EXPECT_EQ dword [activeY], 0, "The new shape did not start at the top"
-    EXPECT_EQ dword [bagIndex], 3, "Hard drop did not advance the bag once"
+    EXPECT_EQ dword [bagIndex], 5, "Hard drop did not advance the bag once"
     lea rcx, [board + BOTTOM_ROW]
     mov edx, BOARD_WIDTH
     call sumCells
@@ -303,7 +313,20 @@ SCENARIO testConsoleRepeat, "Console key repeat counts and one-shot actions"
     CONSOLE_KEY VK_SPACE, 5
     CONSOLE_KEY VK_SPACE, 3
     CONSOLE_KEY VK_SPACE, 1, 0
-    EXPECT_EQ dword [bagIndex], 3, "Holding Space did not lock exactly one piece"
+    EXPECT_EQ dword [bagIndex], 5, "Holding Space did not lock exactly one piece"
+
+    CONSOLE_KEY 'P', 1
+    lea rcx, [focusRecord]
+    call handleEvent
+    CONSOLE_KEY 'P', 1
+    CONSOLE_KEY 'P', 1, 0
+    EXPECT_EQ byte [paused], 0, "Focus loss kept a one-shot key pressed"
+    mov byte [consoleTooSmall], 1
+    CONSOLE_KEY VK_DOWN, 5
+    CONSOLE_KEY 'P', 1
+    mov byte [consoleTooSmall], 0
+    EXPECT_EQ dword [activeY], 0, "Small console allowed movement"
+    EXPECT_EQ byte [paused], 0, "Small console changed pause state"
 
     mov dword [randomState], TEST_SEED
     call resetGame
@@ -347,7 +370,9 @@ SCENARIO testRowClear, "Two adjacent rows, compaction, score and charge"
     mov edx, BOARD_SIZE
     call sumCells
     EXPECT_EQ eax, 2, "Compaction left extra settled cells"
-    EXPECT_EQ dword [score], 2 * POINTS_PER_ROW, "Two rows did not score twice"
+    EXPECT_EQ dword [score], 3 * POINTS_PER_ROW, "Two rows did not earn the double-clear bonus"
+    EXPECT_EQ dword [totalRows], 2, "Bonus changed the actual row count"
+    EXPECT_EQ byte [soundEvent], 2, "Clearing rows did not request the clear sound"
     EXPECT_EQ dword [charges], 0, "Two rows already awarded a charge"
     call clearRows
     EXPECT_EQ eax, 0, "A second scan cleared another row"
@@ -367,7 +392,7 @@ SCENARIO testRowClear, "Two adjacent rows, compaction, score and charge"
     call pressKey
     EXPECT_EQ byte [clearedRows + BOARD_HEIGHT - 2], 0, "New event retained a stale row flag"
     EXPECT_EQ byte [clearedRows + BOARD_HEIGHT - 1], 1, "Third source row was not marked"
-    EXPECT_EQ dword [score], 3 * POINTS_PER_ROW, "Third row did not add points"
+    EXPECT_EQ dword [score], 4 * POINTS_PER_ROW, "Third row did not add points"
     EXPECT_EQ dword [charges], 1, "Three rows did not award one charge"
     EXPECT_EQ dword [rowsTowardCharge], 0, "Awarded charge left a row in the counter"
     FINISH
@@ -382,6 +407,7 @@ SCENARIO testRemelt, "Remelt rejects collisions and spends one charge on success
     call pressKey
     EXPECT_EQ dword [charges], 1, "Wall collision consumed the charge"
     EXPECT_EQ dword [activeShape], STRAIGHT_BAR, "Remelt crossed the wall"
+    EXPECT_EQ byte [remeltStatus], 4, "Wall rejection needs a message"
 
     mov dword [activeX], 4
     mov byte [board + 2 * BOARD_WIDTH + 5], 1
@@ -389,6 +415,7 @@ SCENARIO testRemelt, "Remelt rejects collisions and spends one charge on success
     call pressKey
     EXPECT_EQ dword [charges], 1, "Settled-cell collision consumed the charge"
     EXPECT_EQ dword [activeShape], STRAIGHT_BAR, "Remelt overlapped a settled cell"
+    EXPECT_EQ byte [remeltStatus], 4, "Occupied cell needs a message"
 
     mov byte [board + 2 * BOARD_WIDTH + 5], 0
     mov ecx, 'C'
@@ -397,12 +424,95 @@ SCENARIO testRemelt, "Remelt rejects collisions and spends one charge on success
     EXPECT_EQ dword [charges], 0, "Valid remelt did not consume one charge"
     EXPECT_EQ dword [activeX], 4, "Remelt changed the column"
     EXPECT_EQ dword [activeY], 2, "Remelt changed the row"
+    EXPECT_EQ byte [remeltStatus], 1, "Successful remelt needs a message"
+    EXPECT_EQ byte [effectKind], 2, "Missing remelt animation"
+    EXPECT_EQ byte [soundEvent], 3, "Missing remelt sound"
+    EXPECT_EQ word [effectCells + 2 * BOARD_WIDTH + 4], 0x0101, "Remelt mask misplaced"
+    mov dword [charges], 1
+    mov ecx, 'C'
+    call pressKey
+    EXPECT_EQ byte [remeltStatus], 3, "Already-domino feedback missing"
+    EXPECT_EQ dword [charges], 1, "Domino spent a charge"
 
+    mov dword [charges], 0
     mov dword [activeShape], STRAIGHT_BAR
     mov ecx, 'C'
     call pressKey
     EXPECT_EQ dword [activeShape], STRAIGHT_BAR, "Remelt succeeded without a charge"
     EXPECT_EQ dword [charges], 0, "Charge counter underflowed"
+    EXPECT_EQ byte [remeltStatus], 2, "No-charge feedback missing"
+    EXPECT_EQ byte [soundEvent], 5, "Missing rejection sound"
+    FINISH
+
+SCENARIO testProjection, "Ghost, hard drop, landing and paused effects"
+    call resetGame
+    mov dword [activeShape], DOMINO * 4
+    mov dword [activeX], 3
+    mov byte [board + 8 * BOARD_WIDTH + 4], 1
+    call findLandingY
+    EXPECT_EQ eax, 7, "Ghost went through an obstacle"
+    call composeDisplayBoard
+    EXPECT_EQ dword [activeY], 0, "Projection changed the actual row"
+    EXPECT_EQ word [displayBoard + 3], 0x0202, "Ghost overwrote active cells"
+    EXPECT_EQ word [displayBoard + 7 * BOARD_WIDTH + 3], 0x0303, "Ghost did not reach target"
+    EXPECT_EQ word [board + 7 * BOARD_WIDTH + 3], 0, "Projection modified the well"
+    mov dword [activeY], 7
+    call composeDisplayBoard
+    EXPECT_EQ word [displayBoard + 7 * BOARD_WIDTH + 3], 0x0202, "Resting piece hidden by its ghost"
+    mov dword [activeY], 0
+    call dropPiece
+    EXPECT_EQ word [board + 7 * BOARD_WIDTH + 3], 0x0101, "Hard drop missed the projected cells"
+    EXPECT_EQ byte [effectKind], 1, "Landing effect missing"
+    EXPECT_EQ byte [soundEvent], 1, "Landing sound missing"
+    EXPECT_EQ word [effectCells + 7 * BOARD_WIDTH + 3], 0x0101, "Landing mask misplaced"
+    mov byte [paused], 1
+    mov byte [remeltStatus], 2
+    mov dword [feedbackLeft], REMELT_MS
+    mov qword [effectsTick], 0
+    call updateGameEffects
+    EXPECT_EQ dword [effectAge], 0, "Pause advanced the landing animation"
+    EXPECT_EQ dword [feedbackLeft], REMELT_MS, "Pause consumed feedback"
+    call togglePause
+    sub qword [effectsTick], REMELT_MS + 1
+    call updateGameEffects
+    EXPECT_EQ byte [effectKind], 0, "Landing animation failed to finish"
+    EXPECT_EQ byte [remeltStatus], 0, "Feedback did not expire"
+    FINISH
+
+SCENARIO testLevels, "Scoring, level thresholds, speed floor, record and mute"
+    call resetGame
+    EXPECT_EQ dword [level], 1, "New game did not start at level 1"
+    EXPECT_EQ dword [fallInterval], FALL_MS, "Wrong initial speed"
+    mov dword [totalRows], ROWS_PER_LEVEL - 1
+    mov dword [rowsTowardCharge], 2
+    mov eax, 3
+    call awardRows
+    EXPECT_EQ dword [score], 6 * POINTS_PER_ROW, "Triple-clear bonus missing"
+    EXPECT_EQ dword [highScore], 6 * POINTS_PER_ROW, "Record did not follow score"
+    EXPECT_EQ dword [level], 2, "Crossed level threshold without promotion"
+    EXPECT_EQ dword [fallInterval], FALL_MS - LEVEL_STEP_MS, "Level did not shorten deadline"
+    EXPECT_EQ dword [charges], 1, "Bonus gave extra charges"
+    EXPECT_EQ dword [rowsTowardCharge], 2, "Partial progress lost"
+    mov dword [totalRows], 200
+    mov eax, 1
+    call awardRows
+    EXPECT_EQ dword [fallInterval], MIN_FALL_MS, "Speed exceeded the limit"
+    mov ecx, 'M'
+    call pressKey
+    EXPECT_EQ byte [soundEnabled], 0, "Mute key failed"
+    call resetGame
+    EXPECT_EQ dword [highScore], 7 * POINTS_PER_ROW, "Restart lost high score"
+    EXPECT_EQ dword [totalRows], 0, "Restart kept cleared rows"
+    EXPECT_EQ dword [fallInterval], FALL_MS, "Restart did not restore speed"
+    EXPECT_EQ byte [soundEnabled], 0, "Restart unmuted sound"
+    mov ecx, 'M'
+    call pressKey
+    EXPECT_EQ byte [soundEnabled], 1, "Unmute key failed"
+    EXPECT_EQ byte [soundEvent], 6, "Unmute cue missing"
+    ; В тесте ядра WinMM не загружается. Кадр не должен обещать звук.
+    call updateGameServices
+    EXPECT_EQ byte [soundEnabled], 0, "Missing WinMM left the sound indicator on"
+    EXPECT_EQ byte [soundEvent], 0, "Sound request survived processing"
     FINISH
 
 SCENARIO testPauseAndGameOver, "Pause, blocked spawn, restart and exit"
@@ -430,6 +540,7 @@ SCENARIO testPauseAndGameOver, "Pause, blocked spawn, restart and exit"
     mov ecx, VK_SPACE
     call pressKey
     EXPECT_EQ byte [gameOver], 1, "Blocked spawn did not end the game"
+    EXPECT_EQ byte [soundEvent], 4, "Game-over sound missing"
 
     mov dword [score], POINTS_PER_ROW
     mov dword [charges], 1
@@ -450,6 +561,10 @@ SCENARIO testPauseAndGameOver, "Pause, blocked spawn, restart and exit"
 
 section .data
     dq 0
+
+focusRecord:
+    dw FOCUS_EVENT, 0
+    dd 0, 0, 0, 0
 
 consoleKeyRecord:
     dw KEY_EVENT, 0           ; тип записи и выравнивание перед KEY_EVENT_RECORD

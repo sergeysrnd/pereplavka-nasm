@@ -38,7 +38,7 @@
   function drawField(tiles, state) {
     clearTiles(tiles);
     paintCells(tiles, 12, state.occupiedCells, "tile-fixed");
-    const isTesting = state.pc === "try-prologue" || state.pc === 676 || state.canPlaceResult !== null;
+    const isTesting = state.pc === "try-prologue" || state.pc === 429 || state.canPlaceResult !== null;
     if (isTesting) {
       paintCells(tiles, 12, state.candidateCells, state.committed ? "tile-active" : "tile-candidate");
     }
@@ -54,7 +54,7 @@
       return `Клетка (${x}, ${y}) занята. canPlace вернул EAX = 0.`;
     }
     if (state.canPlaceResult === 1) return "Все три клетки свободны. canPlace вернул EAX = 1.";
-    if (state.pc === "try-prologue" || state.pc === 676) return "Кандидат на позицию (5, 0) ждёт проверки.";
+    if (state.pc === "try-prologue" || state.pc === 429) return "Кандидат на позицию (5, 0) ждёт проверки.";
     return "Кандидат ещё не проверен.";
   }
 

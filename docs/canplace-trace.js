@@ -60,27 +60,27 @@
   // Команды и метки идут в порядке исходника src/game.asm.
   // Третий элемент есть только у строк, которые выполняет процессор.
   const source = [
-    [644, "canPlace:"],
-    [645, "    mov eax, r8d", state => {
+    [397, "canPlace:"],
+    [398, "    mov eax, r8d", state => {
       state.rax = state.r8d;
       return "Копируем индекс ориентации 4 из R8D в EAX. Запись EAX обнуляет старшие 32 бита RAX.";
     }],
-    [646, "    shl eax, ORIENTATION_SHIFT", state => {
+    [399, "    shl eax, ORIENTATION_SHIFT", state => {
       const original = state.rax;
       state.rax = (original << orientationShift) >>> 0;
       resultFlags(state, state.rax, (original >>> (32 - orientationShift)) & 1);
       return "Сдвиг на 4 бита умножает индекс на 16. Получаем смещение 64 байта в таблице.";
     }],
-    [647, "    lea r11, [shapeTable]", state => {
+    [400, "    lea r11, [shapeTable]", state => {
       state.r11Offset = 0;
       return "В R11 попадает адрес shapeTable. LEA вычисляет адрес и сохраняет флаги.";
     }],
-    [648, "    add r11, rax", state => {
+    [401, "    add r11, rax", state => {
       addToShapePointer(state, state.rax);
       return "Складываем адрес таблицы и смещение 64. R11 указывает на первые координаты уголка.";
     }],
-    [649, ".cell:"],
-    [650, "    movsx r9d, byte [r11]", state => {
+    [402, ".cell:"],
+    [403, "    movsx r9d, byte [r11]", state => {
       const byte = cornerBytes[state.r11Offset - cornerOffset];
       const dx = byte < 128 ? byte : byte - 256;
       state.r9d = dx >>> 0;
@@ -90,99 +90,99 @@
         ? "Байт FF расширяется со знаком до FFFFFFFF в R9D. Это маркер конца списка."
         : "Читаем dx = " + dx + " из памяти по адресу " + address("shapeTable", state.r11Offset) + ".";
     }],
-    [651, "    test r9d, r9d", state => {
+    [404, "    test r9d, r9d", state => {
       resultFlags(state, state.r9d, false);
       return "TEST выставляет флаги по значению R9D. SF = " + state.flags.sf + ", ZF = " + state.flags.zf + ".";
     }],
-    [652, "    js .fits", state => jumpIf(
-      state, "sf", 1, 667,
+    [405, "    js .fits", state => jumpIf(
+      state, "sf", 1, 420,
       "SF = 1. Переходим к .fits, потому что дошли до маркера конца списка.",
       "SF = 0. Продолжаем проверку очередной клетки."
     )],
-    [653, "    add r9d, ecx", state => {
+    [406, "    add r9d, ecx", state => {
       state.r9d = add32(state, state.r9d, state.ecx);
       state.cell.x = state.r9d | 0;
       return "Прибавляем x фигуры к её смещению dx. Получаем x = " + state.cell.x + ".";
     }],
-    [654, "    cmp r9d, BOARD_WIDTH", state => {
+    [407, "    cmp r9d, BOARD_WIDTH", state => {
       compare(state, state.r9d, boardWidth);
       return "Сравниваем x = " + state.cell.x + " с шириной 12. CF = " + state.flags.cf + ", ZF = " + state.flags.zf + ".";
     }],
-    [655, "    jae .blocked           ; unsigned: отрицательные координаты тоже вне поля", state => jumpIf(
-      state, "cf", 0, 670,
+    [408, "    jae .blocked           ; unsigned: отрицательные координаты тоже вне поля", state => jumpIf(
+      state, "cf", 0, 423,
       "CF = 0. Беззнаковое x ≥ 12, поэтому переходим к .blocked. Координата y этой клетки ещё не вычислена.",
       "CF = 1. Координата x в пределах поля, можно прочитать dy."
     )],
-    [656, "    movzx r10d, byte [r11 + 1]", state => {
+    [409, "    movzx r10d, byte [r11 + 1]", state => {
       state.r10d = cornerBytes[state.r11Offset - cornerOffset + 1];
       state.cell.dy = state.r10d;
       return "Читаем dy = " + state.r10d + " из второго байта пары. MOVZX заполняет старшие биты R10D нулями.";
     }],
-    [657, "    add r10d, edx", state => {
+    [410, "    add r10d, edx", state => {
       state.r10d = add32(state, state.r10d, state.edx);
       state.cell.y = state.r10d | 0;
       return "Прибавляем y фигуры к dy. Теперь известна клетка (" + state.cell.x + ", " + state.cell.y + ").";
     }],
-    [658, "    cmp r10d, BOARD_HEIGHT", state => {
+    [411, "    cmp r10d, BOARD_HEIGHT", state => {
       compare(state, state.r10d, boardHeight);
       return "Сравниваем y = " + state.cell.y + " с высотой 18. CF = " + state.flags.cf + ", ZF = " + state.flags.zf + ".";
     }],
-    [659, "    jae .blocked", state => jumpIf(
-      state, "cf", 0, 670,
+    [412, "    jae .blocked", state => jumpIf(
+      state, "cf", 0, 423,
       "CF = 0. Беззнаковое y ≥ 18, поэтому переходим к .blocked.",
       "CF = 1. Координата y в пределах поля. Можно вычислить индекс клетки."
     )],
-    [660, "    imul r10d, BOARD_WIDTH", state => {
+    [413, "    imul r10d, BOARD_WIDTH", state => {
       const product = (state.r10d | 0) * boardWidth;
       state.r10d = product >>> 0;
       state.flags = { cf: Number(product !== (state.r10d | 0)), zf: null, sf: null };
       return "Умножаем y на 12. R10D = " + state.r10d + ", это начало ряда. После IMUL флаги ZF и SF не определены.";
     }],
-    [661, "    add r10d, r9d", state => {
+    [414, "    add r10d, r9d", state => {
       state.r10d = add32(state, state.r10d, state.r9d);
       state.cell.index = state.r10d;
       return "Прибавляем x к началу ряда. R10D = " + state.r10d + ", это индекс клетки в board.";
     }],
-    [662, "    lea rax, [board]", state => {
+    [415, "    lea rax, [board]", state => {
       state.rax = "board";
       return "В RAX попадает адрес board. В EAX видны младшие 32 бита того же адреса, а флаги сохраняются.";
     }],
-    [663, "    cmp byte [rax + r10], 0", state => {
+    [416, "    cmp byte [rax + r10], 0", state => {
       const value = state.board[state.r10d];
       state.cell.value = value;
       compare(state, value, 0, true);
       return "Читаем board[" + state.r10d + "] = " + value + " и сравниваем байт с нулём. ZF = " + state.flags.zf + ".";
     }],
-    [664, "    jne .blocked", state => jumpIf(
-      state, "zf", 0, 670,
+    [417, "    jne .blocked", state => jumpIf(
+      state, "zf", 0, 423,
       "ZF = 0. В клетке уже есть закреплённый блок. Переходим к .blocked.",
       "ZF = 1. Клетка свободна, проверяем следующую пару координат."
     )],
-    [665, "    add r11, 2", state => {
+    [418, "    add r11, 2", state => {
       addToShapePointer(state, 2);
       state.cell = null;
       return "Прибавляем два байта к R11. Указатель переходит к следующей паре.";
     }],
-    [666, "    jmp .cell", state => {
-      state.pc = 649;
+    [419, "    jmp .cell", state => {
+      state.pc = 402;
       return "Безусловный переход к .cell. Следующей командой будет чтение dx.";
     }],
-    [667, ".fits:"],
-    [668, "    mov eax, 1", state => {
+    [420, ".fits:"],
+    [421, "    mov eax, 1", state => {
       state.rax = 1;
       return "Все клетки прошли проверку. Записываем результат 1 в EAX, обновляя и RAX.";
     }],
-    [669, "    ret", state => {
+    [422, "    ret", state => {
       state.pc = null;
       return "Возврат в вызывающую процедуру с EAX = 1. Фигура помещается.";
     }],
-    [670, ".blocked:"],
-    [671, "    xor eax, eax", state => {
+    [423, ".blocked:"],
+    [424, "    xor eax, eax", state => {
       state.rax = 0;
       resultFlags(state, 0, false);
       return "Записываем результат 0 в EAX. XOR выставляет CF = 0, ZF = 1 и SF = 0.";
     }],
-    [672, "    ret", state => {
+    [425, "    ret", state => {
       state.pc = null;
       return "Возврат в вызывающую процедуру с EAX = 0. Кандидат отклонён.";
     }]
@@ -198,7 +198,7 @@
       board[y * boardWidth + x] = 1;
     }
     return {
-      pc: 645,
+      pc: 398,
       lastLine: null,
       rax: null,
       ecx: scenario.x,

@@ -1,6 +1,8 @@
 ; Размеры общего поля и формат таблицы фигур.
 %assign BOARD_WIDTH  12
 %assign BOARD_HEIGHT 18
+BOARD_SIZE    equ BOARD_WIDTH * BOARD_HEIGHT
+ROWS_PER_CHARGE equ 3
 ORIENTATION_SHIFT equ 4
 ORIENTATION_SIZE  equ 1 << ORIENTATION_SHIFT
 
@@ -8,7 +10,9 @@ ORIENTATION_SIZE  equ 1 << ORIENTATION_SHIFT
 ROW_EVENT_NONE    equ 0
 ROW_EVENT_RESET   equ 1
 ROW_EVENT_CLEARED equ 2
-ROW_FLASH_MS      equ 150
+ROW_FLASH_MS      equ 300
+EFFECT_MS         equ 260
+REMELT_MS         equ 1400
 
 ; Координаты в клиентской области окна. Кнопки используют те же границы
 ; при рисовании и обработке щелчка.
@@ -28,3 +32,5 @@ GUI_CLIENT_H  equ 616
 GUI_BUTTON_H  equ 38
 GUI_PAUSE_Y   equ 411
 GUI_RESTART_Y equ 459
+BUTTON_PAUSE  equ 1
+BUTTON_RESTART equ 2

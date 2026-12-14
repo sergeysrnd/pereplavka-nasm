@@ -19,6 +19,7 @@ gdi32 = ct.WinDLL("gdi32", use_last_error=True)
 WM_CLOSE = 0x0010
 WM_CANCELMODE = 0x001F
 WM_KEYDOWN, WM_KEYUP = 0x0100, 0x0101
+WM_KILLFOCUS, WM_SYSKEYUP = 0x0008, 0x0105
 WM_LBUTTONDOWN, WM_LBUTTONUP = 0x0201, 0x0202
 VK_ESCAPE, VK_SPACE, VK_LEFT, VK_P = 0x1B, 0x20, 0x25, 0x50
 SMTO_ABORTIFHUNG = 2
@@ -67,6 +68,8 @@ client_rect = api(user32, "GetClientRect", win.BOOL, win.HWND, ct.POINTER(win.RE
 window_rect = api(user32, "GetWindowRect", win.BOOL, win.HWND, ct.POINTER(win.RECT))
 set_window_pos = api(user32, "SetWindowPos", win.BOOL, win.HWND, win.HWND, ct.c_int,
                      ct.c_int, ct.c_int, ct.c_int, win.UINT)
+show_window = api(user32, "ShowWindow", win.BOOL, win.HWND, ct.c_int)
+is_minimized = api(user32, "IsIconic", win.BOOL, win.HWND)
 get_dc = api(user32, "GetDC", win.HDC, win.HWND)
 release_dc = api(user32, "ReleaseDC", ct.c_int, win.HWND, win.HDC)
 print_window = api(user32, "PrintWindow", win.BOOL, win.HWND, win.HDC, win.UINT)
@@ -321,6 +324,30 @@ def smoke(executable):
                 press(hwnd, child, VK_P)
                 wait_for("gravity after resuming", frame, lambda state: not state.paused and state.top > paused.top)
                 print("PASS GUI pause holds the piece and resumes gravity")
+
+                send(hwnd, child, WM_KEYDOWN, VK_P, 1)
+                wait_for("pause before releasing P with Alt", frame, lambda state: state.paused)
+                send(hwnd, child, WM_SYSKEYUP, VK_P, 1 | (7 << 29))
+                press(hwnd, child, VK_P)
+                wait_for("first P after a system key release", frame, lambda state: not state.paused)
+                send(hwnd, child, WM_KILLFOCUS, 0)
+                lost = wait_for("focus loss to pause", frame, lambda state: state.paused)
+                show_window(hwnd, 6)  # SW_MINIMIZE
+                wait_for("minimization", lambda: is_minimized(hwnd))
+                show_window(hwnd, 9)  # SW_RESTORE
+                wait_for("restoring an already paused game", frame, lambda state: state == lost)
+                press(hwnd, child, VK_P)
+                running = wait_for("resuming after restore", frame, lambda state: not state.paused)
+                show_window(hwnd, 6)
+                wait_for("minimization while playing", lambda: is_minimized(hwnd))
+                sleep(2 * FALL_INTERVAL + 0.12)
+                show_window(hwnd, 9)
+                restored = wait_for("auto-pause after restore", frame, lambda state: state.paused)
+                if restored.active != running.active:
+                    raise RuntimeError("The piece moved while the window was minimized")
+                press(hwnd, child, VK_P)
+                wait_for("manual resume", frame, lambda state: not state.paused)
+                print("PASS GUI system key release, focus loss and minimize preserve pause and position")
 
                 press(hwnd, child, VK_SPACE)
                 locked = wait_for("a locked piece", frame, lambda state: state.fixed)

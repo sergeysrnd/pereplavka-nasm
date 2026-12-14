@@ -9,14 +9,18 @@
   const tourSteps = [
     {
       title: "Подготовка новой партии",
-      summary: "resetGame очищает board. Из пятёрки [1, 0, 4, 2, 3] drawNextShape достаёт первый тип, уголок, и записывает его в nextShape.",
+      summary: "resetGame очищает board. Три вызова drawNextShape берут из пятёрки [1, 0, 4, 2, 3] уголок, домино и крест. В nextShape хранится первый номер, в previewTail — два остальных.",
       code: [
         "call drawNextShape",
         "mov [nextShape], eax",
+        "call drawNextShape",
+        "mov [previewTail], eax",
+        "call drawNextShape",
+        "mov [previewTail + 4], eax",
         "call spawnPiece"
       ],
       active: "Пока нет",
-      preview: "Уголок (тип 1)",
+      preview: "Уголок, домино, крест",
       result: "Поле пусто, nextShape = 1.",
       marks: {},
       description: "Поле 12 на 18 пустое. Активная фигура появится после spawnPiece. Следующая фигура — уголок."
@@ -32,28 +36,29 @@
         "call tryPlace"
       ],
       active: "Уголок · (5, 0) · activeShape = 4",
-      preview: "Домино (тип 0)",
-      result: "Уголок размещён. В предпросмотр попадает домино.",
-      marks: { "tile-active": topCorner },
+      preview: "Домино, крест, полоска",
+      result: "Теперь в очереди домино, крест и полоска. Контур показывает, где приземлится уголок.",
+      marks: { "tile-active": topCorner, "tile-candidate": fallenCorner },
       description: "Поле 12 на 18. Активный уголок занимает клетки (5, 0), (5, 1) и (6, 1). Закреплённых клеток нет. Следующая фигура — домино."
     },
     {
       title: "Последняя допустимая позиция",
-      summary: "Пробел вызывает dropPiece. Цикл проверяет y + 1 и доходит до y = 16. Здесь показано состояние внутри одного вызова. Экран игры обновится по завершении сброса.",
+      summary: "Пробел вызывает dropPiece. Процедура findLandingY перебирает строки в EDX. На схеме показана проверяемая позиция. В памяти activeY пока хранит 0.",
       code: [
         "mov ecx, [activeX]",
         "mov edx, [activeY]",
-        "inc edx",
         "mov r8d, [activeShape]",
-        "call tryPlace",
+        ".fall:",
+        "inc edx",
+        "call canPlace",
         "test eax, eax",
         "jnz .fall"
       ],
-      active: "Уголок · (5, 16) · activeShape = 4",
-      preview: "Домино (тип 0)",
-      result: "tryPlace вернула 1 для y = 16.",
-      marks: { "tile-active": fallenCorner },
-      description: "Поле 12 на 18. Активный уголок у дна занимает клетки (5, 16), (5, 17) и (6, 17). Закреплённых клеток нет."
+      active: "Уголок · кандидат (5, 16)",
+      preview: "Домино, крест, полоска",
+      result: "canPlace вернула 1 для y = 16. Цикл проверит следующую строку.",
+      marks: { "tile-active": topCorner, "tile-candidate": fallenCorner },
+      description: "Уголок всё ещё вверху поля. Проверяемая позиция у дна занимает клетки (5, 16), (5, 17) и (6, 17)."
     },
     {
       title: "Проверка выхода за нижнюю границу",
@@ -68,8 +73,8 @@
         "    ret"
       ],
       active: "Уголок · (5, 16) · activeShape = 4",
-      preview: "Домино (тип 0)",
-      result: "canPlace возвращает 0, поэтому tryPlace сохраняет y = 16.",
+      preview: "Домино, крест, полоска",
+      result: "canPlace возвращает 0. Инструкция lea eax, [rdx - 1] даёт 16. Затем dropPiece записывает 16 в activeY.",
       marks: {
         "tile-active": fallenCorner,
         "tile-collision": [[5, 17]]
@@ -84,14 +89,16 @@
         "mov edx, 1",
         "call paintPiece",
         "call clearRows",
-        "imul edx, eax, POINTS_PER_ROW"
+        "test eax, eax",
+        "jnz .cleared"
       ],
       active: "Домино · (5, 0) · activeShape = 0",
-      preview: "Крест (тип 4)",
+      preview: "Крест, полоска, П-образная",
       result: "В board[197], board[209] и board[210] записаны единицы. Счёт остаётся 0.",
       marks: {
         "tile-fixed": fallenCorner,
-        "tile-active": [[5, 0], [6, 0]]
+        "tile-active": [[5, 0], [6, 0]],
+        "tile-candidate": [[5, 15], [6, 15]]
       },
       description: "Поле 12 на 18. Внизу закреплены клетки уголка (5, 16), (5, 17) и (6, 17). Активное домино занимает (5, 0) и (6, 0). Следующая фигура — крест."
     }
@@ -118,7 +125,7 @@
     after: {
       title: "Ряды выше сдвинулись вниз",
       summary: "clearRows пропускает полные строки при чтении. Затем копирует исходный ряд 15 в ряд 17, а исходный ряд 14 в ряд 16. Так сохраняются столбцы обеих клеток.",
-      result: "Очищено 2 ряда. Начислено 200 очков.",
+      result: "Очищено 2 ряда. Начислено 300 очков с учётом бонуса.",
       marks: { "tile-fixed": [[7, 16], [4, 17]] },
       description: "Нижние пять строк поля, y от 13 до 17. После удаления двух рядов остались клетки (7, 16) и (4, 17). Обе сместились на две строки вниз."
     }

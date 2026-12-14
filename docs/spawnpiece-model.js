@@ -67,115 +67,117 @@
     return "Шаг с обходом canPlace. Все три клетки свободны и лежат в поле. EAX = 1. ECX, EDX и R8D сохранены.";
   }
 
-  // Строки 57, 65 и 66 взяты из определений PROC и RETURN.
+  // Строки 36, 44 и 45 взяты из определений PROC и RETURN.
   // Ключи различают их развёртки в двух процедурах.
   const rows = [
-    [541, "PROC spawnPiece"],
-    ["spawn-prologue", "    sub rsp, STACK_FRAME", state => enterFrame(state, "spawnPiece"), 57],
-    [542, "    mov r8d, [nextShape]", state => {
+    [281, "PROC spawnPiece"],
+    ["spawn-prologue", "    sub rsp, STACK_FRAME", state => enterFrame(state, "spawnPiece"), 36],
+    [282, "    mov r8d, [nextShape]", state => {
       state.registers.r8d = state.memory.nextShape;
       return "Читаем номер типа из предпросмотра. В R8D попадает 1, номер уголка.";
     }],
-    [543, "    shl r8d, 2", state => {
+    [283, "    shl r8d, 2", state => {
       state.registers.r8d = (state.registers.r8d << 2) >>> 0;
       zeroFlag(state, state.registers.r8d);
       return "Умножаем номер типа на четыре. Индекс ориентации уголка равен 4.";
     }],
-    [544, "    mov ecx, SPAWN_X", state => {
+    [284, "    mov ecx, SPAWN_X", state => {
       state.registers.ecx = spawnX;
       return "Записываем стартовый столбец 5 в ECX. MOV сохраняет флаги.";
     }],
-    [545, "    xor edx, edx", state => {
+    [285, "    xor edx, edx", state => {
       state.registers.edx = 0;
       zeroFlag(state, state.registers.edx);
       return "Стартовая строка равна нулю. XOR даёт EDX = 0 и ZF = 1.";
     }],
-    [546, "    call tryPlace", state => {
+    [286, "    call tryPlace", state => {
       state.registers.rspOffset -= returnAddressSize;
       state.pc = "try-prologue";
-      return "Входим в tryPlace с ECX = 5, EDX = 0 и R8D = 4. CALL кладёт на стек адрес возврата к строке 547.";
+      return "Входим в tryPlace с ECX = 5, EDX = 0 и R8D = 4. CALL кладёт на стек адрес возврата к строке 287.";
     }],
-    [547, "    test eax, eax", state => {
+    [287, "    test eax, eax", state => {
       zeroFlag(state, state.registers.rax);
       return "Снова проверяем результат размещения. TEST даёт ZF = " + state.flags.zf + ".";
     }],
-    [548, "    setz byte [gameOver]", state => {
+    [288, "    setz byte [gameOver]", state => {
       state.memory.gameOver = state.flags.zf;
       return state.memory.gameOver === 1
         ? "ZF = 1, значит кандидат отклонён. SETZ записывает 1 в gameOver."
         : "ZF = 0, значит кандидат размещён. SETZ записывает 0 в gameOver.";
     }],
-    [549, "    call drawNextShape", state => {
+    [289, "    call advancePreview", state => {
       const index = state.memory.bagIndex;
       state.registers.ecx = index;
       state.registers.edx = "shapeBag";
-      state.registers.rax = shapeBag[index];
+      state.registers.rax = state.memory.previewTail[0];
+      state.memory.previewTail = [state.memory.previewTail[1], shapeBag[index]];
       state.memory.bagIndex++;
       state.flags.zf = 0;
-      return "Шаг с обходом drawNextShape. Берём shapeBag[1] = 0, домино. EAX = 0, bagIndex = 2.";
+      return "advancePreview возвращает домино из очереди в EAX. Крест сдвигается вперёд, а drawNextShape берёт полоску из shapeBag[3]. Теперь bagIndex = 4.";
     }],
-    [550, "    mov [nextShape], eax", state => {
+    [290, "    mov [nextShape], eax", state => {
       state.memory.nextShape = state.registers.rax;
       return "Записываем 0 в nextShape. Предпросмотр обновляется и после отказа на старте.";
     }],
-    [551, "    mov byte [dirty], 1", state => {
+    [291, "    mov byte [dirty], 1", state => {
       state.memory.dirty = 1;
       return "Отмечаем, что нужен новый кадр. При отказе на нём можно показать конец игры.";
     }],
-    [552, "    call resetFallTimer", state => {
+    [292, "    call resetFallTimer", state => {
       const deadline = sampleTick + fallMs;
       clearInputRegisters(state);
+      state.registers.ecx = fallMs;
       state.registers.rax = deadline;
       state.memory.nextFall = deadline;
       state.flags.zf = 0;
       return "Шаг с обходом resetFallTimer. В примере GetTickCount64 вернула 1000 мс. Срок падения равен 1000 + 650 = 1650 мс.";
     }],
-    [553, "    RETURN"],
-    ["spawn-restore", "    add rsp, STACK_FRAME", state => leaveFrame(state, "spawnPiece"), 65],
+    [293, "    RETURN"],
+    ["spawn-restore", "    add rsp, STACK_FRAME", state => leaveFrame(state, "spawnPiece"), 44],
     ["spawn-ret", "    ret", state => {
       state.registers.rspOffset += returnAddressSize;
       state.pc = null;
       return "Выходим из spawnPiece. Новая фигура размещена только в успешном сценарии. Предпросмотр, dirty и срок обновлены в обоих.";
-    }, 66],
-    [675, "PROC tryPlace"],
-    ["try-prologue", "    sub rsp, STACK_FRAME", state => enterFrame(state, "tryPlace"), 57],
-    [676, "    call canPlace", checkCandidate],
-    [677, "    test eax, eax", state => {
+    }, 45],
+    [428, "PROC tryPlace"],
+    ["try-prologue", "    sub rsp, STACK_FRAME", state => enterFrame(state, "tryPlace"), 36],
+    [429, "    call canPlace", checkCandidate],
+    [430, "    test eax, eax", state => {
       zeroFlag(state, state.registers.rax);
       return "Проверяем EAX. Нулевой результат даёт ZF = 1, единица даёт ZF = 0.";
     }],
-    [678, "    jz .done", state => {
+    [431, "    jz .done", state => {
       if (state.flags.zf === 1) {
         state.pc = "try-restore";
         return "ZF = 1. Переход к .done пропускает записи activeX, activeY, activeShape и dirty.";
       }
       return "ZF = 0. Клетки прошли проверку, теперь можно сохранить новое состояние.";
     }],
-    [679, "    mov [activeX], ecx", state => {
+    [432, "    mov [activeX], ecx", state => {
       state.memory.activeX = state.registers.ecx;
       return "В память activeX записываем столбец 5.";
     }],
-    [680, "    mov [activeY], edx", state => {
+    [433, "    mov [activeY], edx", state => {
       state.memory.activeY = state.registers.edx;
       return "В память activeY записываем строку 0.";
     }],
-    [681, "    mov [activeShape], r8d", state => {
+    [434, "    mov [activeShape], r8d", state => {
       state.memory.activeShape = state.registers.r8d;
       state.committed = true;
       return "В память activeShape записываем 4. Все три поля описывают новый активный уголок.";
     }],
-    [682, "    mov byte [dirty], 1", state => {
+    [435, "    mov byte [dirty], 1", state => {
       state.memory.dirty = 1;
       return "Успешное размещение отмечает dirty = 1.";
     }],
-    [683, ".done:"],
-    [684, "    RETURN"],
-    ["try-restore", "    add rsp, STACK_FRAME", state => leaveFrame(state, "tryPlace"), 65],
+    [436, ".done:"],
+    [437, "    RETURN"],
+    ["try-restore", "    add rsp, STACK_FRAME", state => leaveFrame(state, "tryPlace"), 44],
     ["try-ret", "    ret", state => {
       state.registers.rspOffset += returnAddressSize;
-      state.pc = 547;
-      return "Возвращаемся в spawnPiece к строке 547. EAX по-прежнему хранит результат tryPlace.";
-    }, 66]
+      state.pc = 287;
+      return "Возвращаемся в spawnPiece к строке 287. EAX по-прежнему хранит результат tryPlace.";
+    }, 45]
   ];
 
   const source = rows.map(([key, text, action, lineNumber = key]) =>
@@ -202,10 +204,11 @@
         activeY: 12,
         activeShape: 0,
         nextShape: 1,
+        previewTail: [0, 4],
         gameOver: 0,
         dirty: 0,
         nextFall: 900,
-        bagIndex: 1
+        bagIndex: 3
       },
       board,
       candidateCells: cellsAt(spawnX, 0, cornerOrientation),

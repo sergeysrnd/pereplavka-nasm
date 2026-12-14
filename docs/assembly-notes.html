@@ -75,6 +75,7 @@
               <ul class="legend" aria-label="Цвета поля">
                 <li><span class="swatch swatch-active" aria-hidden="true"></span>Активная</li>
                 <li><span class="swatch swatch-fixed" aria-hidden="true"></span>Закреплённая</li>
+                <li><span class="swatch swatch-candidate" aria-hidden="true"></span>Тень</li>
                 <li><span class="swatch swatch-collision" aria-hidden="true"></span>Проверяемая</li>
               </ul>
             </div>
@@ -114,7 +115,7 @@ mov edx, BOARD_SIZE
         <div class="cards">
           <article class="card"><h3><code>board</code></h3><p>216 байтов. <strong>0</strong> — пустая клетка, <strong>1</strong> — закреплённая.</p></article>
           <article class="card"><h3><code>activeX</code>, <code>activeY</code>, <code>activeShape</code></h3><p>Три числа задают положение и ориентацию падающей фигуры.</p></article>
-          <article class="card"><h3><code>displayBoard</code></h3><p>Копия поля для кадра. На неё код наносит падающую фигуру байтами со значением <strong>2</strong>.</p></article>
+          <article class="card"><h3><code>displayBoard</code></h3><p>На копии поля сначала рисуется тень со значением <strong>3</strong>, поверх неё активная фигура со значением <strong>2</strong>. Обе используют одни и те же смещения из <code>shapeTable</code>.</p></article>
         </div>
         <details>
           <summary>Шпаргалка по инструкциям и размеру данных</summary>
@@ -156,7 +157,7 @@ mov edx, BOARD_SIZE
           <div class="section-intro">
             <h3 id="spawnpiece-trace-title">Трассировка <code>spawnPiece</code></h3>
             <p>В предпросмотре уголок. Нажимай «Шаг», чтобы прочитать его тип, передать стартовую позицию в <code>tryPlace</code> и увидеть, какие переменные меняются.</p>
-            <p>В <code>tryPlace</code> можно пройти каждую инструкцию. Для <code>canPlace</code>, <code>drawNextShape</code> и <code>resetFallTimer</code> один шаг показывает результат вызова. Для примера уже подготовлена пятёрка фигур, а время задано условно.</p>
+            <p>В <code>tryPlace</code> можно пройти каждую инструкцию. Для <code>canPlace</code>, <code>advancePreview</code> и <code>resetFallTimer</code> один шаг показывает результат вызова. В примере очередь начинается с уголка, домино и креста. Время задано условно.</p>
           </div>
           <div class="trace-controls">
             <label for="sp-scenario">Сценарий</label>
@@ -218,7 +219,7 @@ mov edx, BOARD_SIZE
             <thead><tr><th scope="col">Переменная</th><th scope="col">Значение</th></tr></thead>
             <tbody id="sp-memory"></tbody>
           </table>
-          <p class="source-link"><a href="../src/game.asm" data-repository-path="src/game.asm#L540-L553">Код spawnPiece</a> · <a href="../src/game.asm" data-repository-path="src/game.asm#L674-L684">Код tryPlace</a> · <a href="#canplace-trace">Отдельная трассировка canPlace</a></p>
+          <p class="source-link"><a href="../src/game.asm" data-repository-path="src/game.asm#L280-L293">Код spawnPiece</a> · <a href="../src/game.asm" data-repository-path="src/game.asm#L427-L437">Код tryPlace</a> · <a href="#canplace-trace">Отдельная трассировка canPlace</a></p>
           <noscript><p class="callout">Для переключения шагов нужен JavaScript. <a href="https://github.com/sergeysrnd/pereplavka-nasm/blob/main/docs/assembly-notes.md">Текстовый конспект</a></p></noscript>
         </section>
       </section>
@@ -296,7 +297,7 @@ mov edx, BOARD_SIZE
               </ul>
             </div>
           </div>
-          <p class="source-link">Адреса в учебной модели показаны относительно <code>shapeTable</code> и <code>board</code>. <a href="../src/game.asm" data-repository-path="src/game.asm#L644-L672">Открыть оригинальную процедуру в game.asm</a></p>
+          <p class="source-link">Адреса в учебной модели показаны относительно <code>shapeTable</code> и <code>board</code>. <a href="../src/game.asm" data-repository-path="src/game.asm#L397-L425">Открыть оригинальную процедуру в game.asm</a></p>
           <noscript><p class="callout">Для трассировки включи JavaScript. Описание проверки есть в <a href="https://github.com/sergeysrnd/pereplavka-nasm/blob/main/docs/assembly-notes.md">полном конспекте</a>.</p></noscript>
         </section>
       </section>
@@ -324,7 +325,7 @@ mov edx, BOARD_SIZE
           </div>
         </div>
         <div class="cards">
-          <article class="card"><h3>Очки и заряды</h3><p>Каждый ряд даёт 100 очков. Каждые три ряда дают один заряд. Два ряда с нулевого остатка дают 200 очков и оставляют два ряда в счёт следующего заряда.</p></article>
+          <article class="card"><h3>Очки и заряды</h3><p>За два ряда в одном ходе <code>awardRows</code> начисляет 100 + 200 = 300 очков. Заряд зависит от числа рядов. Если начать с нуля, до него останется один ряд.</p></article>
           <article class="card"><h3>Что делает C</h3><p><code>remeltPiece</code> пробует поставить горизонтальное домино в той же точке. Заряд списывается при успешном размещении.</p></article>
         </div>
       </section>
@@ -337,9 +338,9 @@ mov edx, BOARD_SIZE
         <div class="cards">
           <article class="card"><h3>Консоль</h3><p><code>WaitForSingleObject</code> ждёт клавиши или срока падения. <code>ReadConsoleInputW</code> читает события и число повторов. <code>WriteConsoleW</code> выводит готовый кадр.</p></article>
           <article class="card"><h3>Окно</h3><p><code>windowProc</code> получает клавиши, мышь и <code>WM_TIMER</code>. При <code>WM_PAINT</code> GDI рисует кадр в буфер и переносит его в окно.</p></article>
-          <article class="card"><h3>Падение</h3><p><code>nextFall</code> хранит срок в миллисекундах. По достижении срока <code>advanceGravity</code> вызывает <code>stepDown</code>. Интервал задаёт <code>FALL_MS = 650</code>.</p></article>
+          <article class="card"><h3>Падение</h3><p>При достижении <code>nextFall</code> процедура <code>advanceGravity</code> вызывает <code>stepDown</code>. Начальный интервал 650 мс. Каждые 10 рядов он сокращается на 50 мс до предела 150 мс.</p></article>
         </div>
-        <div class="callout"><strong>Откуда берётся подсветка</strong><p><code>clearRows</code> передаёт исходные номера рядов. <code>updateRowFlash</code> считает прошедшее время, а <code>drawRowFlash</code> выбирает оттенок. Например, на 75-й миллисекунде из <code>75 × 8 / 150</code> получается индекс 4, то есть пятый оттенок. Отсчёт замирает на паузе.</p></div>
+        <div class="callout"><strong>Откуда берётся подсветка</strong><p><code>clearRows</code> передаёт исходные номера рядов. За 300 мс <code>drawRowFlash</code> сужает полосу и выбирает один из 16 оттенков. На середине анимации <code>150 × 16 / 300</code> даёт индекс 8, то есть девятый оттенок. Отсчёт замирает на паузе.</p></div>
         <details>
           <summary>Что происходит при вызове процедуры в Win64</summary>
           <div class="detail-content"><p>Первые четыре целочисленных аргумента идут в <code>RCX</code>, <code>RDX</code>, <code>R8</code> и <code>R9</code>. Вызывающая сторона резервирует 32 байта на стеке. <code>call</code> кладёт на стек адрес возврата, а <code>ret</code> его забирает. Для целочисленного результата используют <code>EAX</code> или <code>RAX</code>.</p><p><code>canPlace</code> по договору сохраняет свои входные регистры. Благодаря этому <code>tryPlace</code> может записать их в состояние игры сразу после проверки.</p></div>
@@ -348,7 +349,15 @@ mov edx, BOARD_SIZE
           <summary>Как масштабирование влияет на мышь</summary>
           <div class="detail-content"><p><code>fitGuiViewport</code> вписывает исходную сцену 630 × 616 в клиентскую область. <code>hitGuiButton</code> пересчитывает координаты мыши обратно в координаты сцены. Щелчок засчитывается, когда нажатие и отпускание пришлись на одну кнопку.</p></div>
         </details>
-        <p class="source-link"><a href="../src/gui.asm" data-repository-path="src/gui.asm">Сообщения окна</a> · <a href="../src/gui_paint.asm" data-repository-path="src/gui_paint.asm">Отрисовка через GDI</a></p>
+        <details>
+          <summary>Почему видны искры, хотя фигура уже переместилась</summary>
+          <div class="detail-content"><p>При переплавке <code>startPieceEffect</code> записывает две клетки домино в отдельный массив <code>effectCells</code>. Когда ты сдвигаешь фигуру, меняется <code>activeX</code>, а копия остаётся на месте. Поэтому искры видны там, где ты нажал <kbd>C</kbd>.</p><p>Процедура <code>updateGameEffects</code> считает прошедшие миллисекунды. На паузе она обновляет время последней проверки, сохраняя возраст эффекта. Через 260 мс игрового времени эффект исчезает.</p></div>
+        </details>
+        <details>
+          <summary>Как один ход обновляет рекорд и запускает звук</summary>
+          <div class="detail-content"><p>Допустим, у тебя 400 очков, а рекорд равен 600. Два ряда дают ещё 300. Процедура <code>noteHighScore</code> записывает 700 в <code>highScore</code> и ставит отметку <code>recordPending</code>. После обработки хода <code>updateGameServices</code> пытается сохранить рекорд.</p><p>В тот же ход <code>lockPiece</code> записывает номер звука очистки в <code>soundEvent</code>. Процедура <code>updateGameServices</code> читает его один раз и обнуляет. Поэтому повторная отрисовка кадра не повторяет звук. Макрос <code>CUE</code> создаёт звуковые данные при сборке, а <code>PlaySoundW</code> воспроизводит их из памяти.</p></div>
+        </details>
+        <p class="source-link"><a href="../src/console.inc" data-repository-path="src/console.inc">Консоль</a> · <a href="../src/gui.asm" data-repository-path="src/gui.asm">Сообщения окна</a> · <a href="../src/gui_paint.asm" data-repository-path="src/gui_paint.asm">Отрисовка через GDI</a> · <a href="../src/effects.inc" data-repository-path="src/effects.inc">Эффекты</a> · <a href="../src/services.inc" data-repository-path="src/services.inc">Рекорд и звук</a></p>
       </section>
 
       <section class="lesson" id="practice" aria-labelledby="practice-title">
@@ -376,7 +385,7 @@ mov edx, BOARD_SIZE
           <div class="detail-content">
             <ol>
               <li>Поверни вертикальное домино у правой стенки. При X = 11 кандидат занял бы X = 12, так что <code>canPlace</code> вернёт 0. Сделай шаг влево и повтори поворот.</li>
-              <li>Проследи <code>testRowClear</code>. После очистки двух нижних рядов исходный ряд 15 становится 17, а ряд 14 становится 16. Счёт увеличивается на 200.</li>
+              <li>Проследи <code>testRowClear</code>. После очистки двух нижних рядов исходный ряд 15 становится 17, а ряд 14 становится 16. Счёт увеличивается на 300.</li>
             </ol>
           </div>
         </details>

@@ -3,11 +3,12 @@ default rel
 
 %include "layout.inc"
 
-global paintWindow
-extern composeDisplayBoard, displayBoard, shapeTable, nextShape
-extern score, charges, paused, gameOver
-extern rowFlashRows, rowFlashAge
-extern fitGuiViewport
+global paintWindow, releasePaintResources
+extern composeDisplayBoard, displayBoard, shapeTable, nextShape, previewTail
+extern score, highScore, level, totalRows, charges, rowsTowardCharge
+extern paused, gameOver, remeltStatus, soundEnabled
+extern rowFlashRows, rowFlashAge, effectKind, effectAge, effectCells
+extern fitGuiViewport, hoveredButton
 extern BeginPaint, EndPaint, GetClientRect
 extern CreateCompatibleDC, CreateCompatibleBitmap, SelectObject
 extern DeleteObject, DeleteDC, StretchBlt, PatBlt, SetStretchBltMode, SetBrushOrgEx
@@ -28,6 +29,8 @@ C_FIXED        equ RGB(80,116,125)
 C_FIXED_LIGHT  equ RGB(118,158,165)
 C_ACTIVE       equ RGB(200,135,82)
 C_ACTIVE_LIGHT equ RGB(245,184,122)
+C_GHOST        equ RGB(157,116,83)
+C_HOT          equ RGB(255,227,170)
 C_TEXT         equ RGB(239,244,245)
 C_MUTED        equ RGB(165,182,192)
 C_BUTTON       equ RGB(43,61,72)
@@ -42,9 +45,8 @@ TA_CENTER     equ 6
 TA_RIGHT      equ 2
 SRCCOPY       equ 0x00CC0020
 PATCOPY       equ 0x00F00021
-PREVIEW_CELL  equ 22
-PREVIEW_Y     equ 229
-PREVIEW_H     equ 77
+PREVIEW_Y     equ 231
+PREVIEW_H     equ 62
 OVERLAY_X     equ GUI_BOARD_X + 10
 OVERLAY_Y     equ GUI_BOARD_Y + GUI_BOARD_H / 2 - 62
 OVERLAY_W     equ GUI_BOARD_W - 20
@@ -96,43 +98,128 @@ bodyFont:
     FONT 15, 500
 displayFont:
     FONT 34, 700
+statFont:
+    FONT 21, 650
 
-tileColor dd C_EMPTY, C_FIXED, C_ACTIVE
+tileColor dd C_EMPTY, C_FIXED, C_ACTIVE, C_GHOST
 tileEdge  dd C_GRID, C_FIXED_LIGHT, C_ACTIVE_LIGHT
 rowFlashColors:
-    dd C_ACTIVE_LIGHT, RGB(225,153,99), RGB(203,129,81), RGB(168,102,66)
-    dd RGB(133,77,54), RGB(103,56,45), RGB(71,43,38), RGB(42,34,34)
+    dd C_HOT, C_ACTIVE_LIGHT, RGB(233,161,101), RGB(220,146,91)
+    dd RGB(205,132,80), RGB(189,119,76), RGB(173,108,72), RGB(155,99,68)
+    dd RGB(138,89,64), RGB(120,80,60), RGB(104,72,58), RGB(88,64,55)
+    dd RGB(72,55,52), RGB(57,48,49), RGB(43,42,46), RGB(32,36,42)
 ROW_FLASH_SHADES equ ($ - rowFlashColors) / 4
 
 TEXT titleText, "Переплавка"
+TEXT levelText, "Уровень"
+TEXT rowsText, "Ряды"
 TEXT scoreText, "Счёт"
-TEXT nextText, "Следующая фигура"
+TEXT recordText, "Рекорд"
+TEXT nextText, "Следующие фигуры"
 TEXT chargesText, "Заряды"
+TEXT progressText, "Рядов до заряда"
+TEXT remeltDone, "Готово! Теперь домино"
+TEXT remeltEmpty, "Нет заряда"
+TEXT remeltDomino, "Уже домино"
+TEXT remeltBlocked, "Нет места для домино"
 TEXT pauseText, "Пауза"
 TEXT resumeText, "Продолжить"
 TEXT restartText, "Новая игра"
 TEXT pauseKey, "P"
 TEXT restartKey, "R"
-TEXT helpMoves, "← →  Сдвиг     ↑  Поворот"
-TEXT helpDrop, "↓  Вниз     Пробел  Сброс"
-TEXT helpOther, "C  Переплавка     Esc  Выход"
+TEXT helpMoves, "← →  Сдвиг"
+TEXT helpTurn, "↑  Поворот"
+TEXT helpDown, "↓  Вниз"
+TEXT helpDrop, "Пробел  Сброс"
+TEXT helpRemelt, "C  В домино"
+TEXT helpExit, "Esc  Выход"
+TEXT soundOn, "M  Звук включён"
+TEXT soundOff, "M  Звук выключен"
 TEXT gameOverText, "Партия окончена"
 TEXT resumeHelp, "Продолжить игру · P"
 TEXT restartHelp, "Начать заново · R"
 
+; Окно одно. Размер логической сцены постоянен даже при растягивании окна.
+section .bss align=8
+sceneDC       resq 1
+sceneBitmap   resq 1
+fontBody      resq 1
+fontDisplay   resq 1
+fontStat      resq 1
+
 section .text
+; RCX = контекст окна. EAX = 1, если буфер готов к рисованию.
+PROC prepareBuffer, 40
+    cmp qword [sceneDC], 0
+    jne .ready
+    mov [rsp + 32], rcx
+    call CreateCompatibleDC
+    test rax, rax
+    jz .failed
+    mov [sceneDC], rax
+    mov rcx, [rsp + 32]
+    mov edx, GUI_CLIENT_W
+    mov r8d, GUI_CLIENT_H
+    call CreateCompatibleBitmap
+    mov [sceneBitmap], rax
+    test rax, rax
+    jz .failed
+    mov rcx, [sceneDC]
+    mov rdx, rax
+    call SelectObject
+    test rax, rax
+    jz .failed
+.ready:
+    mov eax, 1
+    jmp .done
+.failed:
+    call releasePaintResources
+    xor eax, eax
+.done:
+    RETURN 40
+
+; При нехватке ресурсов повторяем попытку создать шрифт в следующем кадре.
+%macro ENSURE_FONT 2
+    cmp qword [%1], 0
+    jne %%ready
+    lea rcx, [%2]
+    call CreateFontIndirectW
+    mov [%1], rax
+%%ready:
+%endmacro
+
+%macro FREE_OBJECT 1
+    mov rcx, [%1]
+    test rcx, rcx
+    jz %%done
+    call DeleteObject
+    mov qword [%1], 0
+%%done:
+%endmacro
+
+; Без аргументов и результата. Сначала освобождаем DC, чтобы он перестал
+; удерживать выбранный bitmap. Повторный вызов безопасен.
+PROC releasePaintResources, 40
+    mov rcx, [sceneDC]
+    test rcx, rcx
+    jz .objects
+    call DeleteDC
+    mov qword [sceneDC], 0
+.objects:
+    FREE_OBJECT sceneBitmap
+    FREE_OBJECT fontBody
+    FREE_OBJECT fontDisplay
+    FREE_OBJECT fontStat
+    RETURN 40
+
 ; RCX = HWND. Рисует логический кадр в памяти и переносит его в центральную
 ; область окна, сохраняя пропорции. При сбое буфера использует контекст окна.
-PW_FRAME    equ 248  ; 88 байт для StretchBlt, затем локальные переменные
+PW_FRAME    equ 216  ; 88 байт для StretchBlt, затем локальные переменные
 PW_HWND     equ 88
 PW_HDC      equ 96
-PW_BUFFER   equ 104
-PW_BITMAP   equ 112
-PW_PREVIOUS equ 120
-PW_PAINT    equ 128  ; PAINTSTRUCT занимает 72 байта на x64
-PW_CLIENT   equ 200  ; RECT клиентской области в пикселях
-PW_VIEW     equ 216  ; RECT логического кадра в клиентской области
-PW_BLITTED  equ 232
+PW_PAINT    equ 104  ; PAINTSTRUCT занимает 72 байта на x64
+PW_CLIENT   equ 176  ; RECT клиентской области в пикселях
+PW_VIEW     equ 192  ; RECT логического кадра в клиентской области
 PROC paintWindow, PW_FRAME
     mov [rsp + PW_HWND], rcx
     lea rdx, [rsp + PW_PAINT]
@@ -161,28 +248,14 @@ PROC paintWindow, PW_FRAME
     cmp eax, [rsp + PW_VIEW + 4]
     jle .endPaint
 
-    mov qword [rsp + PW_BITMAP], 0
     mov rcx, [rsp + PW_HDC]
-    call CreateCompatibleDC
-    mov [rsp + PW_BUFFER], rax
-    test rax, rax
+    call prepareBuffer
+    test eax, eax
     jz .direct
-    mov rcx, [rsp + PW_HDC]
-    mov edx, GUI_CLIENT_W
-    mov r8d, GUI_CLIENT_H
-    call CreateCompatibleBitmap
-    mov [rsp + PW_BITMAP], rax
-    test rax, rax
-    jz .direct
-    mov rcx, [rsp + PW_BUFFER]
-    mov rdx, rax
-    call SelectObject
-    test rax, rax
-    jz .direct
-    mov [rsp + PW_PREVIOUS], rax
-
-    mov rcx, [rsp + PW_BUFFER]
+    mov rcx, [sceneDC]
     call drawScene
+    test eax, eax
+    jz .discard
     mov rcx, [rsp + PW_HDC]
     mov edx, HALFTONE                   ; сохраняем детали текста при уменьшении
     call SetStretchBltMode
@@ -199,7 +272,7 @@ PROC paintWindow, PW_FRAME
     mov eax, [rsp + PW_VIEW + 12]
     sub eax, r8d                        ; высота области вывода
     mov [rsp + 32], eax
-    mov rax, [rsp + PW_BUFFER]
+    mov rax, [sceneDC]
     mov [rsp + 40], rax
     mov dword [rsp + 48], 0
     mov dword [rsp + 56], 0
@@ -207,27 +280,14 @@ PROC paintWindow, PW_FRAME
     mov dword [rsp + 72], GUI_CLIENT_H
     mov dword [rsp + 80], SRCCOPY
     call StretchBlt
-    mov [rsp + PW_BLITTED], eax
-
-    mov rcx, [rsp + PW_BUFFER]
-    mov rdx, [rsp + PW_PREVIOUS]
-    call SelectObject
-    cmp dword [rsp + PW_BLITTED], 0
-    jne .release
-
+    test eax, eax
+    jnz .endPaint
+.discard:
+    call releasePaintResources
 .direct:
     mov rcx, [rsp + PW_HDC]
     lea rdx, [rsp + PW_VIEW]
     call drawSceneDirect
-.release:
-    mov rcx, [rsp + PW_BUFFER]
-    test rcx, rcx
-    jz .endPaint
-    call DeleteDC
-    mov rcx, [rsp + PW_BITMAP]
-    test rcx, rcx
-    jz .endPaint
-    call DeleteObject
 .endPaint:
     mov rcx, [rsp + PW_HWND]
     lea rdx, [rsp + PW_PAINT]
@@ -399,7 +459,7 @@ PROC drawNumber, NUMBER_FRAME
     call drawText
     RETURN NUMBER_FRAME
 
-; RCX = HDC, EDX/R8D = x/y, R9D = размер клетки, пятый аргумент = 1 или 2.
+; RCX = HDC, EDX/R8D = x/y, R9D = размер, пятый аргумент = тип из displayBoard.
 TILE_FRAME equ 72
 PROC drawTile, TILE_FRAME
     mov [rsp + 48], rcx
@@ -421,6 +481,8 @@ PROC drawTile, TILE_FRAME
     mov r8d, [rsp + 60]
     mov r9d, [rsp + 64]
     mov eax, [rsp + TILE_FRAME + 40]
+    cmp eax, 3
+    je .ghost
     lea r10, [tileEdge]
     mov eax, [r10 + rax * 4]
     mov dword [rsp + 40], eax
@@ -429,6 +491,16 @@ PROC drawTile, TILE_FRAME
     sub r9d, 4
     mov dword [rsp + 32], 2
     call fillBox
+    jmp .done
+.ghost:
+    ; Оставляем контур толщиной два пикселя, середину заливаем фоном.
+    add edx, 3
+    add r8d, 3
+    sub r9d, 6
+    mov dword [rsp + 32], r9d
+    mov dword [rsp + 40], C_EMPTY
+    call fillBox
+.done:
     RETURN TILE_FRAME
 
 ; Следующие макросы заполняют аргументы простых примитивов GDI.
@@ -452,6 +524,27 @@ FRAME_DC equ 48
     mov dword [rsp + 32], %3.len
     mov dword [rsp + 40], %4
     call drawText
+%endmacro
+
+%macro NUMBER 4
+    mov rcx, [rsp + FRAME_DC]
+    mov edx, %1
+    mov r8d, %2
+    mov r9d, %3
+    mov dword [rsp + 32], %4
+    call drawNumber
+%endmacro
+
+%macro SELECT_FONT 1
+    mov rcx, [rsp + FRAME_DC]
+    mov rdx, [%1]
+    call SelectObject
+%endmacro
+
+%macro TEXT_ALIGN 1
+    mov rcx, [rsp + FRAME_DC]
+    mov edx, %1
+    call SetTextAlign
 %endmacro
 
 ; RCX = HDC. Поле, сетка и клетки из общего игрового состояния.
@@ -504,17 +597,27 @@ PROC drawBoard, BOARD_FRAME
     jb .cells
     RETURN BOARD_FRAME
 
-; RCX = HDC. Рисует вспышку на границах очищенных рядов.
-; Возраст в миллисекундах выбирает оттенок от яркой меди к тёмной сетке.
-FLASH_FRAME equ 72
+; RCX = HDC. Полоса на месте прежнего ряда сжимается к центру и темнеет.
+; Новое содержимое поля видно сразу по обе стороны от полосы.
+FLASH_FRAME equ 88
 FLASH_ROW   equ 56
 FLASH_COLOR equ 60
 FLASH_TOP   equ 64
+FLASH_HEIGHT equ 68
+FLASH_LEFT equ 72
 PROC drawRowFlash, FLASH_FRAME
     mov eax, [rowFlashAge]
     cmp eax, ROW_FLASH_MS
     jae .done
     mov [rsp + FRAME_DC], rcx
+    mov ecx, ROW_FLASH_MS
+    sub ecx, eax
+    imul eax, ecx, GUI_CELL - 2
+    xor edx, edx
+    mov r10d, ROW_FLASH_MS
+    div r10d
+    mov [rsp + FLASH_HEIGHT], eax
+    mov eax, [rowFlashAge]
     imul eax, ROW_FLASH_SHADES
     xor edx, edx
     mov r10d, ROW_FLASH_MS
@@ -529,14 +632,21 @@ PROC drawRowFlash, FLASH_FRAME
     cmp byte [r10 + rax], 0
     je .next
     imul eax, GUI_CELL
-    add eax, GUI_BOARD_Y - 1
+    add eax, GUI_BOARD_Y + GUI_CELL / 2
+    mov ecx, [rsp + FLASH_HEIGHT]
+    shr ecx, 1
+    sub eax, ecx
     mov [rsp + FLASH_TOP], eax
+    mov dword [rsp + FLASH_LEFT], GUI_BOARD_X + 1
+.tile:
+    mov r10d, [rsp + FLASH_HEIGHT]
+    test r10d, r10d
+    jz .done
     mov eax, [rsp + FLASH_COLOR]
-    BOX GUI_BOARD_X, [rsp + FLASH_TOP], GUI_BOARD_W, 2, eax
-    mov r11d, [rsp + FLASH_TOP]
-    add r11d, GUI_CELL
-    mov eax, [rsp + FLASH_COLOR]
-    BOX GUI_BOARD_X, r11d, GUI_BOARD_W, 2, eax
+    BOX [rsp + FLASH_LEFT], [rsp + FLASH_TOP], GUI_CELL - 2, r10d, eax
+    add dword [rsp + FLASH_LEFT], GUI_CELL
+    cmp dword [rsp + FLASH_LEFT], GUI_BOARD_X + GUI_BOARD_W
+    jb .tile
 .next:
     inc dword [rsp + FLASH_ROW]
     cmp dword [rsp + FLASH_ROW], BOARD_HEIGHT
@@ -544,14 +654,97 @@ PROC drawRowFlash, FLASH_FRAME
 .done:
     RETURN FLASH_FRAME
 
-; RCX = HDC. Вычисляет ширину и высоту следующей фигуры для центрирования.
-PREVIEW_FRAME equ 72
+; RCX = HDC. Используем снимок клеток в момент события, поэтому эффект
+; остаётся на своём месте, даже если игрок уже двигает следующую фигуру.
+FX_FRAME equ 88
+FX_INDEX equ 56
+FX_LEFT  equ 60
+FX_TOP   equ 64
+FX_STEP  equ 68
+FX_COLOR equ 72
+PROC drawPieceEffect, FX_FRAME
+    cmp byte [effectKind], 0
+    je .done
+    mov eax, [effectAge]
+    cmp eax, EFFECT_MS
+    jae .done
+    mov [rsp + FRAME_DC], rcx
+    imul eax, ROW_FLASH_SHADES
+    xor edx, edx
+    mov ecx, EFFECT_MS
+    div ecx
+    mov [rsp + FX_STEP], eax
+    lea r10, [rowFlashColors]
+    mov eax, [r10 + rax * 4]
+    mov [rsp + FX_COLOR], eax
+    mov dword [rsp + FX_INDEX], 0
+.each:
+    mov eax, [rsp + FX_INDEX]
+    lea r10, [effectCells]
+    cmp byte [r10 + rax], 0
+    je .next
+    xor edx, edx
+    mov ecx, BOARD_WIDTH
+    div ecx
+    imul edx, GUI_CELL
+    add edx, GUI_BOARD_X
+    mov [rsp + FX_LEFT], edx
+    imul eax, GUI_CELL
+    add eax, GUI_BOARD_Y
+    mov [rsp + FX_TOP], eax
+    cmp byte [effectKind], 2
+    je .sparks
+    ; При приземлении светлая черта сужается у нижнего ребра клетки.
+    mov eax, [rsp + FX_STEP]
+    mov r11d, GUI_CELL - 4
+    sub r11d, eax
+    shr eax, 1
+    add eax, [rsp + FX_LEFT]
+    add eax, 2
+    mov [rsp + FX_LEFT], eax
+    mov r10d, [rsp + FX_TOP]
+    add r10d, GUI_CELL - 4
+    mov eax, [rsp + FX_COLOR]
+    BOX [rsp + FX_LEFT], r10d, r11d, 3, eax
+    jmp .next
+.sparks:
+    ; Две искры расходятся от середины верхнего края по разным траекториям.
+    mov eax, [rsp + FX_LEFT]
+    add eax, GUI_CELL / 2 - 5
+    sub eax, [rsp + FX_STEP]
+    mov r10d, [rsp + FX_TOP]
+    add r10d, 9
+    sub r10d, [rsp + FX_STEP]
+    mov r11d, [rsp + FX_COLOR]
+    BOX eax, r10d, 3, 3, r11d
+    mov eax, [rsp + FX_LEFT]
+    add eax, GUI_CELL / 2 + 2
+    add eax, [rsp + FX_STEP]
+    mov r10d, [rsp + FX_TOP]
+    add r10d, 17
+    sub r10d, [rsp + FX_STEP]
+    sub r10d, [rsp + FX_STEP]
+    mov r11d, [rsp + FX_COLOR]
+    BOX eax, r10d, 2, 4, r11d
+.next:
+    inc dword [rsp + FX_INDEX]
+    cmp dword [rsp + FX_INDEX], BOARD_SIZE
+    jb .each
+.done:
+    RETURN FX_FRAME
+
+; RCX = HDC, EDX = тип, R8D = центр по X, R9D = размер клетки.
+; Габариты берём из таблицы стартовой ориентации.
+PREVIEW_FRAME equ 88
 PREVIEW_SHAPE equ 56
 PREVIEW_LEFT  equ 64
 PREVIEW_TOP   equ 68
+PREVIEW_SIZE  equ 72
 PROC drawPreview, PREVIEW_FRAME
     mov [rsp + FRAME_DC], rcx
-    mov eax, [nextShape]
+    mov [rsp + PREVIEW_LEFT], r8d
+    mov [rsp + PREVIEW_SIZE], r9d
+    mov eax, edx
     shl eax, ORIENTATION_SHIFT + 2
     lea r10, [shapeTable]
     add r10, rax
@@ -572,13 +765,10 @@ PROC drawPreview, PREVIEW_FRAME
 .center:
     inc eax
     inc edx
-    imul eax, PREVIEW_CELL
-    imul edx, PREVIEW_CELL
-    mov ecx, GUI_SIDE_W
-    sub ecx, eax
-    sar ecx, 1
-    add ecx, GUI_SIDE_X
-    mov [rsp + PREVIEW_LEFT], ecx
+    imul eax, [rsp + PREVIEW_SIZE]
+    imul edx, [rsp + PREVIEW_SIZE]
+    shr eax, 1
+    sub [rsp + PREVIEW_LEFT], eax
     mov ecx, PREVIEW_H
     sub ecx, edx
     sar ecx, 1
@@ -589,13 +779,13 @@ PROC drawPreview, PREVIEW_FRAME
     movzx edx, byte [r10]
     cmp edx, 255
     je .done
-    imul edx, PREVIEW_CELL
+    imul edx, [rsp + PREVIEW_SIZE]
     add edx, [rsp + PREVIEW_LEFT]
     movzx r8d, byte [r10 + 1]
-    imul r8d, PREVIEW_CELL
+    imul r8d, [rsp + PREVIEW_SIZE]
     add r8d, [rsp + PREVIEW_TOP]
     mov rcx, [rsp + FRAME_DC]
-    mov r9d, PREVIEW_CELL
+    mov r9d, [rsp + PREVIEW_SIZE]
     mov dword [rsp + 32], 2
     call drawTile
     add qword [rsp + PREVIEW_SHAPE], 2
@@ -620,7 +810,18 @@ PROC drawButtons, BUTTON_FRAME
     BOX GUI_SIDE_X, GUI_RESTART_Y, GUI_SIDE_W, GUI_BUTTON_H, C_BUTTON
     BOX GUI_SIDE_X + GUI_SIDE_W - 38, GUI_PAUSE_Y + 9, 22, 20, C_CARD_INSET
     BOX GUI_SIDE_X + GUI_SIDE_W - 38, GUI_RESTART_Y + 9, 22, 20, C_CARD_INSET
+    cmp byte [hoveredButton], BUTTON_RESTART
+    je .hoverRestart
+    cmp byte [hoveredButton], BUTTON_PAUSE
+    jne .pauseLabel
+    cmp byte [gameOver], 0
+    jne .pauseLabel
+    BOX GUI_SIDE_X, GUI_PAUSE_Y, 3, GUI_BUTTON_H, C_ACTIVE_LIGHT
+    jmp .pauseLabel
+.hoverRestart:
+    BOX GUI_SIDE_X, GUI_RESTART_Y, 3, GUI_BUTTON_H, C_ACTIVE_LIGHT
 
+.pauseLabel:
     cmp byte [paused], 0
     jne .resume
     LABEL GUI_SIDE_X + 16, GUI_PAUSE_Y + 9, pauseText, C_TEXT
@@ -669,11 +870,119 @@ PROC drawOverlay, OVERLAY_FRAME
 .done:
     RETURN OVERLAY_FRAME
 
-; RCX = HDC. Рисует весь кадр. Перед удалением шрифтов восстанавливает DC.
-SCENE_FRAME  equ 88
-SCENE_BODY   equ 56
-SCENE_LARGE  equ 64
-SCENE_SAVED  equ 72
+; RCX = HDC. Статистика партии и три фигуры в порядке появления.
+PANEL_FRAME equ 56
+SIDE_LEFT   equ GUI_SIDE_X + 14
+SIDE_RIGHT  equ GUI_SIDE_X + GUI_SIDE_W - 14
+PROC drawStats, PANEL_FRAME
+    mov [rsp + FRAME_DC], rcx
+    SELECT_FONT fontBody
+    LABEL SIDE_LEFT, 11, levelText, C_MUTED
+    LABEL GUI_SIDE_X + 113, 11, rowsText, C_MUTED
+    SELECT_FONT fontStat
+    NUMBER SIDE_LEFT, 30, [level], C_ACTIVE_LIGHT
+    NUMBER GUI_SIDE_X + 113, 30, [totalRows], C_TEXT
+
+    BOX GUI_SIDE_X, GUI_BOARD_Y, GUI_SIDE_W, 98, C_CARD
+    SELECT_FONT fontBody
+    LABEL SIDE_LEFT, 96, scoreText, C_MUTED
+    LABEL SIDE_LEFT, 156, recordText, C_MUTED
+    TEXT_ALIGN TA_RIGHT
+    NUMBER SIDE_RIGHT, 156, [highScore], C_TEXT
+    TEXT_ALIGN 0
+    SELECT_FONT fontDisplay
+    cmp dword [score], 1000000000
+    jb .score
+    SELECT_FONT fontStat              ; в карточку помещаются все десять цифр
+.score:
+    NUMBER SIDE_LEFT, 110, [score], C_TEXT
+
+    BOX GUI_SIDE_X, 198, GUI_SIDE_W, 106, C_CARD
+    SELECT_FONT fontBody
+    LABEL SIDE_LEFT, 205, nextText, C_MUTED
+    BOX GUI_SIDE_X + 10, PREVIEW_Y, 76, PREVIEW_H, C_CARD_INSET
+    BOX GUI_SIDE_X + 92, PREVIEW_Y, 57, PREVIEW_H, C_CARD_INSET
+    BOX GUI_SIDE_X + 155, PREVIEW_Y, 57, PREVIEW_H, C_CARD_INSET
+    mov rcx, [rsp + FRAME_DC]
+    mov edx, [nextShape]
+    mov r8d, GUI_SIDE_X + 48
+    mov r9d, 18
+    call drawPreview
+    mov rcx, [rsp + FRAME_DC]
+    mov edx, [previewTail]
+    mov r8d, GUI_SIDE_X + 120
+    mov r9d, 13
+    call drawPreview
+    mov rcx, [rsp + FRAME_DC]
+    mov edx, [previewTail + 4]
+    mov r8d, GUI_SIDE_X + 183
+    mov r9d, 13
+    call drawPreview
+    RETURN PANEL_FRAME
+
+; RCX = HDC. Каждый сегмент — один ряд. После C текст на время меняется.
+CHARGE_FRAME equ 72
+SEGMENT_INDEX equ 56
+SEGMENT_STEP equ (GUI_SIDE_W - 2 * 14 + 4) / ROWS_PER_CHARGE
+PROC drawCharges, CHARGE_FRAME
+    mov [rsp + FRAME_DC], rcx
+    BOX GUI_SIDE_X, 316, GUI_SIDE_W, 83, C_CARD
+    SELECT_FONT fontBody
+    LABEL SIDE_LEFT, 326, chargesText, C_TEXT
+    SELECT_FONT fontStat
+    TEXT_ALIGN TA_RIGHT
+    NUMBER SIDE_RIGHT, 322, [charges], C_ACTIVE_LIGHT
+    TEXT_ALIGN 0
+    SELECT_FONT fontBody
+    mov dword [rsp + SEGMENT_INDEX], 0
+.segment:
+    mov eax, [rsp + SEGMENT_INDEX]
+    mov r10d, C_FRAME
+    cmp eax, [rowsTowardCharge]
+    jae .paint
+    mov r10d, C_ACTIVE_LIGHT
+.paint:
+    imul eax, SEGMENT_STEP
+    add eax, SIDE_LEFT
+    BOX eax, 354, SEGMENT_STEP - 4, 5, r10d
+    inc dword [rsp + SEGMENT_INDEX]
+    cmp dword [rsp + SEGMENT_INDEX], ROWS_PER_CHARGE
+    jb .segment
+
+    mov al, [remeltStatus]
+    cmp al, 1
+    je .success
+    cmp al, 2
+    je .empty
+    cmp al, 3
+    je .domino
+    cmp al, 4
+    je .blocked
+    LABEL SIDE_LEFT, 368, progressText, C_MUTED
+    TEXT_ALIGN TA_RIGHT
+    mov eax, ROWS_PER_CHARGE
+    sub eax, [rowsTowardCharge]
+    NUMBER SIDE_RIGHT, 368, eax, C_TEXT
+    TEXT_ALIGN 0
+    jmp .done
+.success:
+    LABEL SIDE_LEFT, 368, remeltDone, C_ACTIVE_LIGHT
+    jmp .done
+.empty:
+    LABEL SIDE_LEFT, 368, remeltEmpty, C_ACTIVE_LIGHT
+    jmp .done
+.domino:
+    LABEL SIDE_LEFT, 368, remeltDomino, C_ACTIVE_LIGHT
+    jmp .done
+.blocked:
+    LABEL SIDE_LEFT, 368, remeltBlocked, C_ACTIVE_LIGHT
+.done:
+    RETURN CHARGE_FRAME
+
+; RCX = HDC. EAX = 1 после успешной отрисовки и восстановления DC.
+; Если SaveDC отказал, paintWindow не копирует незаполненный буфер.
+SCENE_FRAME equ 72
+SCENE_SAVED equ 56
 PROC drawScene, SCENE_FRAME
     mov [rsp + FRAME_DC], rcx
     call SaveDC
@@ -685,83 +994,61 @@ PROC drawScene, SCENE_FRAME
     mov rcx, [rsp + FRAME_DC]
     mov rdx, rax
     call SelectObject
+    test rax, rax
+    jz .failed
     mov rcx, [rsp + FRAME_DC]
     mov edx, TRANSPARENT
     call SetBkMode
-    lea rcx, [bodyFont]
-    call CreateFontIndirectW
-    mov [rsp + SCENE_BODY], rax
-    lea rcx, [displayFont]
-    call CreateFontIndirectW
-    mov [rsp + SCENE_LARGE], rax
+    ENSURE_FONT fontBody, bodyFont
+    ENSURE_FONT fontDisplay, displayFont
+    ENSURE_FONT fontStat, statFont
 
     BOX 0, 0, GUI_CLIENT_W, GUI_CLIENT_H, C_BACKGROUND
     BOX GUI_BOARD_X, GUI_BOARD_Y - 17, GUI_CLIENT_W - 2 * GUI_BOARD_X, 2, C_FRAME
     BOX GUI_BOARD_X, GUI_BOARD_Y - 17, 74, 2, C_ACTIVE
+    SELECT_FONT fontDisplay
+    LABEL GUI_BOARD_X, 14, titleText, C_TEXT
     mov rcx, [rsp + FRAME_DC]
     call drawBoard
     mov rcx, [rsp + FRAME_DC]
+    call drawPieceEffect
+    mov rcx, [rsp + FRAME_DC]
     call drawRowFlash
-    BOX GUI_SIDE_X, GUI_BOARD_Y, GUI_SIDE_W, 96, C_CARD
-    BOX GUI_SIDE_X, 196, GUI_SIDE_W, 122, C_CARD
-    BOX GUI_SIDE_X + 12, PREVIEW_Y, GUI_SIDE_W - 24, PREVIEW_H, C_CARD_INSET
-    BOX GUI_SIDE_X, 330, GUI_SIDE_W, 66, C_CARD
     mov rcx, [rsp + FRAME_DC]
-    call drawPreview
-
+    call drawStats
     mov rcx, [rsp + FRAME_DC]
-    mov rdx, [rsp + SCENE_LARGE]
-    call SelectObject
-    LABEL GUI_BOARD_X, 14, titleText, C_TEXT
-    mov rcx, [rsp + FRAME_DC]
-    mov edx, GUI_SIDE_X + 16
-    mov r8d, GUI_BOARD_Y + 32
-    mov r9d, [score]
-    mov dword [rsp + 32], C_TEXT
-    call drawNumber
-    mov rcx, [rsp + FRAME_DC]
-    mov edx, TA_RIGHT
-    call SetTextAlign
-    mov rcx, [rsp + FRAME_DC]
-    mov edx, GUI_SIDE_X + GUI_SIDE_W - 16
-    mov r8d, 337
-    mov r9d, [charges]
-    mov dword [rsp + 32], C_ACTIVE_LIGHT
-    call drawNumber
-    mov rcx, [rsp + FRAME_DC]
-    xor edx, edx
-    call SetTextAlign
-    mov rcx, [rsp + FRAME_DC]
-    mov rdx, [rsp + SCENE_BODY]
-    call SelectObject
-    LABEL GUI_SIDE_X + 16, GUI_BOARD_Y + 10, scoreText, C_MUTED
-    LABEL GUI_SIDE_X + 16, 204, nextText, C_MUTED
-    LABEL GUI_SIDE_X + 16, 351, chargesText, C_MUTED
+    call drawCharges
     mov rcx, [rsp + FRAME_DC]
     call drawButtons
-    LABEL GUI_SIDE_X, 517, helpMoves, C_MUTED
-    LABEL GUI_SIDE_X, 542, helpDrop, C_MUTED
-    LABEL GUI_SIDE_X, 567, helpOther, C_MUTED
-
+    LABEL GUI_SIDE_X, 508, helpMoves, C_MUTED
+    LABEL GUI_SIDE_X + 110, 508, helpTurn, C_MUTED
+    LABEL GUI_SIDE_X, 530, helpDown, C_MUTED
+    LABEL GUI_SIDE_X + 110, 530, helpDrop, C_MUTED
+    LABEL GUI_SIDE_X, 552, helpRemelt, C_MUTED
+    LABEL GUI_SIDE_X + 110, 552, helpExit, C_MUTED
+    cmp byte [soundEnabled], 0
+    je .muted
+    LABEL GUI_SIDE_X, 574, soundOn, C_MUTED
+    jmp .overlay
+.muted:
+    LABEL GUI_SIDE_X, 574, soundOff, C_MUTED
+.overlay:
     mov al, [paused]
     or al, [gameOver]
-    jz .release
+    jz .restore
     mov rcx, [rsp + FRAME_DC]
-    mov rdx, [rsp + SCENE_LARGE]
-    mov r8, [rsp + SCENE_BODY]
+    mov rdx, [fontDisplay]
+    mov r8, [fontBody]
     call drawOverlay
-.release:
+.restore:
     mov rcx, [rsp + FRAME_DC]
     mov edx, [rsp + SCENE_SAVED]
     call RestoreDC
-    mov rcx, [rsp + SCENE_LARGE]
-    test rcx, rcx
-    jz .releaseBody
-    call DeleteObject
-.releaseBody:
-    mov rcx, [rsp + SCENE_BODY]
-    test rcx, rcx
-    jz .done
-    call DeleteObject
+    jmp .done
+.failed:
+    mov rcx, [rsp + FRAME_DC]
+    mov edx, [rsp + SCENE_SAVED]
+    call RestoreDC
+    xor eax, eax
 .done:
     RETURN SCENE_FRAME
